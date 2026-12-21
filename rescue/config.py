@@ -1,0 +1,64 @@
+"""Startup configuration. No transport credential is shared between cases."""
+
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from cryptography.fernet import Fernet
+
+
+@dataclass(frozen=True)
+class Settings:
+    tms_url: str
+    db_url: str = field(repr=False)
+    secret: bytes = field(repr=False)
+    eval_enabled: bool = False
+    demo_enabled: bool = False
+    approval_brands: frozenset[str] = frozenset()
+    ops_token: str = field(default="", repr=False)
+
+    @classmethod
+    def from_env(cls):
+        hooks = os.getenv("ENABLE_EVAL_HOOKS", "").lower() == "true"
+        demo = os.getenv("ENABLE_DEMO", "").lower() == "true"
+        base = os.getenv("TMS_BASE_URL", "").strip().rstrip("/")
+        if hooks:
+            u = urlsplit(base)
+            local = u.hostname in {"127.0.0.1", "localhost", "::1"}
+            if (
+                not u.hostname
+                or u.username
+                or u.password
+                or u.query
+                or u.fragment
+                or (u.scheme != "https" and not (local and u.scheme == "http"))
+            ):
+                raise ValueError("Set TMS_BASE_URL to a trusted HTTPS endpoint.")
+        url = os.getenv("DATABASE_URL", "")
+        if not url:
+            Path(".private").mkdir(exist_ok=True)
+            url = "sqlite:///.private/rescue.sqlite"
+        for prefix in ("postgres://", "postgresql://"):
+            if url.startswith(prefix):
+                url = "postgresql+psycopg://" + url[len(prefix) :]
+        secret = os.getenv("RESCUE_SECRET", "").encode()
+        if not secret:
+            if hooks or not url.startswith("sqlite"):
+                raise ValueError("Set a persistent RESCUE_SECRET before enabling the API.")
+            # An isolated demo never handles real TMS credentials.
+            secret = Fernet.generate_key()
+        Fernet(secret)
+        brands = json.loads(os.getenv("DESK_APPROVAL_BRANDS", "[]"))
+        if not isinstance(brands, list) or not all(isinstance(x, str) for x in brands):
+            raise ValueError("DESK_APPROVAL_BRANDS must be a JSON array of brand names.")
+        return cls(
+            base,
+            url,
+            secret,
+            hooks,
+            demo,
+            frozenset(x.casefold().strip() for x in brands),
+            os.getenv("OPS_TOKEN", ""),
+        )

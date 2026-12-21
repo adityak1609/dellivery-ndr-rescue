@@ -1,0 +1,24 @@
+[project]
+name = "dellivery-ndr-rescue"
+version = "0.1.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "cryptography>=45,<50",
+    "fastapi>=0.120,<1",
+    "httpx>=0.28,<1",
+    "psycopg[binary]>=3.2,<4",
+    "sqlalchemy>=2.0.40,<2.1",
+    "tzdata>=2025.1",
+    "uvicorn>=0.35,<1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.4,<10", "ruff>=0.12,<1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q --tb=short"
+
+[tool.ruff]
+line-length = 100

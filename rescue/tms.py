@@ -1,4 +1,4 @@
-"""Synchronous transport and reconciliation for the two authorised write types."""
+"""Synchronous transport and state-based reconciliation of authorised actions."""
 
 import logging
 import random
@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from .details import PIN, usable
 from .language import valid_day
 from .store import record
 
@@ -31,13 +32,37 @@ def retry_delay(value, now):
         return 60
 
 
-def evidence(kind, data, awb, payload):
+def evidence(kind, data, awb, payload, previous=None):
     if not isinstance(data, dict) or data.get("awb") != awb:
         return "unknown"
     if kind == "opt-out":
         if data.get("opted_out") is True:
             return "applied"
         return "absent" if data.get("opted_out") is False else "unknown"
+    if data.get("opted_out") is True:
+        return "conflict"
+    if kind == "rto":
+        if data.get("status") == "RTO_CONFIRMED":
+            return "applied"
+        return "absent" if data.get("status") == "NDR" else "conflict"
+    if kind == "payment-mode":
+        if data.get("payment_mode") == "PREPAID_PENDING":
+            link = data.get("payment_link")
+            return "applied" if isinstance(link, str) and link.strip() else "unknown"
+        return (
+            "absent"
+            if data.get("status") == "NDR" and data.get("payment_mode") == "COD"
+            else "unknown"
+        )
+    if kind == "address":
+        address = usable(data.get("address"))
+        if address and all(
+            address.get(k) == payload[k] for k in ("line1", "landmark", "pincode", "city")
+        ):
+            return "applied"
+        if address and address == previous and data.get("status") == "NDR":
+            return "absent"
+        return "conflict" if address else "unknown"
     nxt = data.get("next_attempt")
     if data.get("status") == "REATTEMPT_SCHEDULED" and isinstance(nxt, dict):
         if all(nxt.get(k) == payload[k] for k in ("date", "slot")):
@@ -80,7 +105,7 @@ class Gateway:
         try:
             if action is not None:
                 headers["Idempotency-Key"] = action.id
-                r = self.client.post(path, json=action.payload, headers=headers)
+                r = self.client.post(path, json=self.store.body(action), headers=headers)
             else:
                 r = self.client.get(path, params=params, headers=headers)
         except httpx.TransportError:
@@ -121,7 +146,12 @@ class Gateway:
     def reconcile(self, session, case, action, awb, key):
         try:
             data = self.read(case.tenant, key, "/v1/shipments/" + awb)
-            outcome = evidence(action.kind, data, awb, action.payload)
+            previous = (
+                self.store.decrypt(action.payload["sealed"].encode())["before"]
+                if action.kind == "address"
+                else None
+            )
+            outcome = evidence(action.kind, data, awb, self.store.body(action), previous)
         except TransportFailure:
             outcome = "unknown"
         record(session, case, "shipment_checked", outcome=outcome)
@@ -141,9 +171,23 @@ class Gateway:
             # The wait may cross midnight in India. Check the day after waiting,
             # and mark the dispatch only when the request can actually leave.
             try:
+                if action.kind == "address":
+                    pin = self.store.body(action)["pincode"]
+                    if not PIN.fullmatch(pin):
+                        return "invalid"
+                    check = self.read(case.tenant, key, "/v1/pincodes/" + pin)
+                    if check.get("pincode") != pin or not all(
+                        isinstance(check.get(k), bool) for k in ("valid", "serviceable")
+                    ):
+                        record(session, case, "lookup_unavailable")
+                        return "unknown"
+                    allowed = check["valid"] and check["serviceable"]
+                    record(session, case, "pin_checked", serviceable=allowed)
+                    if not allowed:
+                        return "unsupported"
                 self.reserve(case.tenant)
-            except TransportFailure:
-                record(session, case, "rate_limited")
+            except TransportFailure as exc:
+                record(session, case, "rate_limited" if exc.status == 429 else "lookup_unavailable")
                 return "unknown"
             if action.kind == "reattempt" and (
                 case.suppressed
@@ -158,7 +202,7 @@ class Gateway:
             if 200 <= status < 300:
                 if (
                     action.sends == 1
-                    and evidence(action.kind, body, awb, action.payload) == "applied"
+                    and evidence(action.kind, body, awb, self.store.body(action)) == "applied"
                 ):
                     record(session, case, "response_verified", action=action.kind)
                     return "applied"

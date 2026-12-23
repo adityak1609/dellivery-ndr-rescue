@@ -1,5 +1,7 @@
 """Web and eval contracts. The request owns the synchronous action until it is durable."""
 
+import asyncio
+import logging
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -11,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from .config import Settings
 from .demo import DemoGateway
@@ -47,11 +50,28 @@ def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep
 
     @asynccontextmanager
     async def lifecycle(app):
-        yield
-        gateway.client.close()
-        if demo:
-            demo.client.close()
-        store.close()
+        finished = asyncio.Event()
+
+        async def reminders():
+            while not finished.is_set():
+                try:
+                    await asyncio.wait_for(finished.wait(), timeout=10)
+                except TimeoutError:
+                    try:
+                        await asyncio.to_thread(flow.sweep)
+                    except SQLAlchemyError:
+                        logging.getLogger(__name__).error("Reminder scan failed")
+
+        worker = asyncio.create_task(reminders())
+        try:
+            yield
+        finally:
+            finished.set()
+            await worker
+            gateway.client.close()
+            if demo:
+                demo.client.close()
+            store.close()
 
     api = FastAPI(
         title="Dellivery NDR Rescue",

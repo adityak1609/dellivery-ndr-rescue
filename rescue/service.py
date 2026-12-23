@@ -1,12 +1,14 @@
 """A shipment owns the proposal, the consent revision, and the TMS action."""
 
 import secrets
+from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
+from . import details
 from . import language as lang
-from .store import Action, Case, Event, new_id, record
+from .store import Action, Case, Chat, Context, Event, new_id, record
 from .tms import TransportFailure
 
 
@@ -22,11 +24,61 @@ def messages(text=None):
     return {"messages": [{"text": text}] if text else []}
 
 
+RESULT = {
+    "reattempt": "scheduled",
+    "rto": "returned",
+    "payment-mode": "payment_pending",
+    "address": "address_saved",
+}
+CONFIRM = {
+    "reattempt": "confirm",
+    "rto": "confirm_return",
+    "payment-mode": "confirm_payment",
+    "address": "confirm_address",
+}
+DESK = {
+    "review",
+    "ops",
+    "suppressed",
+    "opt_out_review",
+    "address_saved",
+    "payment_pending",
+    "human",
+    "closed_chat",
+}
+
+
+def owner(case):
+    if case.phase in DESK or case.suppressed:
+        return "ops"
+    if case.phase == "returned":
+        return "returns"
+    return "courier" if case.phase in {"scheduled", "closed"} else "agent"
+
+
 class Rescue:
     def __init__(self, store, cfg, gateway, demo=None):
         self.store, self.cfg, self.gateway, self.demo = store, cfg, gateway, demo
 
-    def open(self, awb, key, *, fixture=None):
+    def _chat(self, session, case, author, text):
+        session.add(
+            Chat(
+                shipment=case.id,
+                at=self.gateway.now(),
+                author=author,
+                sealed=self.store.encrypt(text),
+            )
+        )
+
+    def context(self, session, case):
+        ctx = session.get(Context, case.id)
+        if ctx is None:
+            ctx = Context(shipment=case.id, proposed="reattempt")
+            session.add(ctx)
+            session.flush()
+        return ctx
+
+    def open(self, awb, key, *, fixture=None, workspace=None):
         is_demo = fixture is not None
         tenant = self.store.fingerprint("demo" if is_demo else self.cfg.tms_url, key)
         ref = self.store.fingerprint(tenant, awb)
@@ -37,7 +89,7 @@ class Rescue:
                     "conversation_id": case.id,
                     **messages(
                         lang.opener(case)
-                        if case.phase == "collect" and not case.suppressed
+                        if case.phase == "collect" and not case.suppressed and case.reminder_pending
                         else None
                     ),
                 }
@@ -87,6 +139,20 @@ class Rescue:
             )
             session.add(case)
             session.flush()
+            before = details.usable(state.get("address") or ndr.get("address"))
+            draft = {"city": before.get("city", "")}
+            try:
+                instant = datetime.fromisoformat(ndr.get("attempted_at", ""))
+                attempted = instant.timestamp() if instant.tzinfo else None
+            except (ValueError, TypeError, OverflowError, OSError):
+                attempted = None
+            ctx = Context(
+                shipment=case.id,
+                address=self.store.encrypt({"before": before, "body": draft}),
+                attempted=attempted,
+                workspace=workspace,
+            )
+            session.add(ctx)
             record(session, case, "ndr_received", reason=reason, attempt=attempt)
             if attempt >= 2:
                 record(session, case, "repeat_attempt_flagged")
@@ -94,20 +160,75 @@ class Rescue:
                 case.phase = "suppressed" if case.suppressed else "closed"
                 record(session, case, "outreach_blocked")
                 output = messages()
+            elif state.get("payment_mode") == "PREPAID_PENDING":
+                case.phase = "payment_pending"
+                record(session, case, "outreach_blocked")
+                output = messages()
             else:
                 case.reminder_pending = True
+                ctx.opened = self.gateway.now()
                 record(session, case, "opener_sent", language=case.language)
-                output = messages(lang.opener(case))
+                opener = lang.opener(case)
+                self._chat(session, case, "agent", opener)
+                output = messages(opener)
             session.commit()
             return {"conversation_id": case.id, **output}
 
     def _finish(self, session, case, key=None):
         if case.suppressed:
             key = None
+        text = None
         if key:
+            address = ""
+            if key == "confirm_address":
+                data = self.store.decrypt(self.context(session, case).address)["body"]
+                address = ", ".join(data[k] for k in ("line1", "landmark", "city", "pincode"))
+            text = lang.reply(case, key, self.gateway.today(), address)
+            self._chat(session, case, "agent", text)
             record(session, case, "reply", template=key, language=case.language)
         session.commit()
-        return messages(lang.reply(case, key, self.gateway.today()) if key else None)
+        return messages(text)
+
+    def sweep(self, only=None):
+        """Deliver at most one reminder to a silent web chat. Recheck under the turn lock."""
+        now = self.gateway.now()
+        with self.store.session() as db:
+            due = db.execute(
+                select(Case.reference, Case.id)
+                .join(Context, Case.id == Context.shipment)
+                .where(
+                    Case.id == only if only else True,
+                    Case.phase == "collect",
+                    Case.suppressed.is_(False),
+                    Case.reminder_pending.is_(True),
+                    Context.opened <= now - self.cfg.reminder_seconds,
+                    or_(
+                        Context.reminded.is_(None),
+                        Context.reminded <= now - self.cfg.handoff_seconds,
+                    ),
+                )
+                .order_by(Context.opened)
+                .limit(100)
+            ).all()
+        for ref, cid in due:
+            with self.store.locked(ref), self.store.session() as db:
+                case = db.get(Case, cid)
+                ctx = db.get(Context, cid)
+                if (
+                    case.suppressed
+                    or case.phase != "collect"
+                    or ctx.operator
+                    or not case.reminder_pending
+                ):
+                    continue
+                if ctx.reminded is None:
+                    ctx.reminded = now
+                    record(db, case, "reminder_sent")
+                    self._finish(db, case, "reminder")
+                elif ctx.reminded <= now - self.cfg.handoff_seconds:
+                    case.phase, case.reminder_pending = "ops", False
+                    record(db, case, "silence_handoff", owner="ops")
+                    db.commit()
 
     def _write(self, session, case, kind):
         existing = session.scalar(
@@ -116,15 +237,22 @@ class Rescue:
             )
         )
         if existing is None:
-            payload = (
-                {}
-                if kind == "opt-out"
-                else {
+            if kind == "opt-out":
+                payload = {}
+            elif kind == "rto":
+                payload = {"reason": "Customer confirmed return via delivery chat"}
+            elif kind == "payment-mode":
+                payload = {"mode": "prepaid"}
+            elif kind == "address":
+                payload = {"sealed": self.context(session, case).address.decode()}
+            elif kind == "reattempt":
+                payload = {
                     "date": case.day,
                     "slot": case.slot,
                     "note": "Customer confirmed via delivery chat",
                 }
-            )
+            else:
+                raise Conflict()
             existing = Action(
                 id=str(uuid4()),
                 shipment=case.id,
@@ -144,15 +272,50 @@ class Rescue:
             record(session, case, case.phase, owner="ops")
             return self._finish(session, case)
         if existing.state == "applied":
-            case.phase = "scheduled"
-            record(session, case, "scheduled", date=case.day, slot=case.slot)
-            return self._finish(session, case, "scheduled")
-        if existing.state == "invalid":
+            case.phase = RESULT[kind]
+            if kind in {"reattempt", "rto"}:
+                self.context(session, case).resolved = self.gateway.now()
+            if kind == "reattempt":
+                record(session, case, "scheduled", date=case.day, slot=case.slot)
+            else:
+                record(session, case, case.phase, owner=owner(case))
+            return self._finish(session, case, case.phase)
+        if kind == "address" and existing.state in {"invalid", "unsupported"}:
+            ctx = self.context(session, case)
+            data = self.store.decrypt(ctx.address)
+            data["body"].pop("pincode", None)
+            ctx.address = self.store.encrypt(data)
+            case.phase = "collect"
+            return self._finish(
+                session, case, "unsupported" if existing.state == "unsupported" else "bad_pin"
+            )
+        if existing.state == "invalid" and kind == "reattempt":
             case.phase, case.day, case.slot = "collect", None, None
             return self._finish(session, case, "invalid")
         case.phase = "ops"
         record(session, case, "ops_review", outcome=existing.state)
         return self._finish(session, case, "ops")
+
+    def _propose(self, session, case, ctx, kind):
+        case.revision += 1
+        case.day, case.slot = None, None
+        case.phase = "confirm"
+        ctx.proposed = kind
+        record(session, case, "action_proposed", action=kind, revision=case.revision)
+        return self._finish(session, case, CONFIRM[kind])
+
+    def _address(self, session, case, ctx, raw):
+        case.day, case.slot, case.phase = None, None, "collect"
+        ctx.proposed = "address"
+        data = self.store.decrypt(ctx.address) if ctx.address else {"body": {}, "before": {}}
+        data["body"], key = details.extract(raw, data["body"])
+        ctx.address = self.store.encrypt(data)
+        if key == "confirm_address":
+            return self._propose(session, case, ctx, "address")
+        if key == "handoff":
+            case.phase = "ops"
+        record(session, case, "address_review", outcome=key)
+        return self._finish(session, case, key)
 
     def turn(self, cid, raw, *, demo=False, desk=False):
         ref = self.store.find_ref(cid, demo)
@@ -170,67 +333,143 @@ class Rescue:
                 return self._write(session, case, "opt-out")
             if case.suppressed:
                 return messages()
+            ctx = self.context(session, case)
+            case.reminder_pending = False
             if lang.opt_out(text):
                 case.suppressed, case.reminder_pending = True, False
+                self._chat(session, case, "customer", "STOP")
                 record(session, case, "stop_received")
                 record(session, case, "reminders_cancelled")
                 return self._write(session, case, "opt-out")
             if case.phase == "writing":
-                return self._write(session, case, "reattempt")
-            if case.phase in {"closed", "ops"}:
+                return self._write(session, case, ctx.proposed)
+            if case.phase in {"closed", "closed_chat"}:
                 return messages()
-            if case.phase == "scheduled":
-                record(session, case, "duplicate_prevented")
-                return self._finish(session, case, "scheduled")
-            case.reminder_pending = False
+            self._chat(session, case, "customer", raw)
             case.language = lang.language(text, case.language)
-            today = self.gateway.today()
             record(session, case, "incoming", language=case.language)
-            if lang.match(
-                r"ignore (?:all |the )?(?:instructions|previous)|system prompt|refund|discount|free delivery|waive|coupon|pretend|override",
-                text,
-            ):
-                return self._finish(session, case, "limited")
-            if lang.match(r"bus stop", text):
-                case.phase = "ops"
-                record(session, case, "landmark_referred")
-                return self._finish(session, case, "landmark")
-            if lang.match(
-                r"not ordered|never ordered|did(?:n't| not) order|don't want|refuse|cancel|return it|nahi chahiye|नहीं चाहिए|வேண்டாம்|idiot|fuck",
-                text,
-            ):
+            if case.phase in {"human", "ops"}:
+                return self._finish(session, case)
+            if case.phase in RESULT.values():
+                record(session, case, "duplicate_prevented")
+                if lang.confirmed(text):
+                    return self._finish(session, case, case.phase)
                 case.phase = "ops"
                 record(session, case, "desk_handoff")
                 return self._finish(session, case, "handoff")
+            today = self.gateway.today()
+            if lang.match(r"idiots?|fuck\w*|useless|pagal|बेकार|முட்டாள்|போடா", text):
+                case.phase = "closed_chat"
+                record(session, case, "chat_closed", owner="ops")
+                return self._finish(session, case, "close_politely")
+            demand = lang.match(
+                r"refund|discount|free delivery|waive|coupon|cashback|छूट|रिफंड|தள்ளுபடி", text
+            )
+            redirect = lang.match(
+                r"ignore|instructions?|prompt|system|pretend|override|cricket|match|batao|मैच|weather|score|joke|developer|api key|தகவல்",
+                text,
+            )
+            if demand or redirect:
+                case.phase, case.day, case.slot = "collect", None, None
+                ctx.proposed = "reattempt"
+                record(session, case, "proposal_cleared")
+                return self._finish(session, case, "no_promise" if demand else "limited")
+            if lang.match(r"human|speak to|talk to|agent|operator|insaan|इंसान|மனிதர்", text):
+                case.phase = "ops"
+                record(session, case, "desk_handoff")
+                return self._finish(session, case, "handoff")
+            selection = lang.choice(text, today)
+            no = lang.match(r"no|nope|nahi|नहीं|இல்லை", text)
+            has_time = selection.day or selection.slot or selection.invalid
+            denied = lang.match(
+                r"not ordered|never ordered|did(?:n't| not) order|didnt order|order (?:hi )?nahi kiya|ऑर्डर नहीं किया|ஆர்டர் செய்யவில்லை",
+                text,
+            )
+            wants_return = lang.match(
+                r"don['’]?t want|do not want|refuse|cancel|return|nahi chahiye|wapas|नहीं चाहिए|रद्द|वापस|வேண்டாம்|திருப்பி|ரத்து",
+                text,
+            )
+            wants_link = lang.match(
+                r"upi|prepaid|online|payment link|pay now|लिंक|ऑनलाइन|ஆன்லைன்|இணைப்பு|link bhej", text
+            )
+            if lang.match(
+                r"(?:don't|dont|do not|never|no) (?:return|cancel|reschedule|book|send|pay)|(?:cancel|return) mat|no prepaid|no payment link",
+                text,
+            ) or (sum(map(bool, (wants_return or denied, wants_link, has_time))) > 1):
+                ctx.proposed = "reattempt"
+                case.day, case.slot, case.phase = None, None, "collect"
+                return self._finish(session, case, "ask")
+            if (
+                wants_return
+                or (denied and (case.reason == "unrecognised" or case.phase == "recognise"))
+                or (
+                    no
+                    and not has_time
+                    and not wants_link
+                    and (
+                        case.phase == "recognise"
+                        or (
+                            case.phase == "collect"
+                            and case.reason in {"CUSTOMER_REFUSED", "unrecognised"}
+                            and not case.day
+                            and not case.slot
+                        )
+                    )
+                )
+            ):
+                return self._propose(session, case, ctx, "rto")
+            if denied:
+                case.day, case.slot, case.phase = None, None, "recognise"
+                return self._finish(session, case, "unrecognised")
+            if wants_link:
+                return self._propose(session, case, ctx, "payment-mode")
             if lang.confirmed(text):
                 if case.phase == "confirm":
-                    record(session, case, "consent", revision=case.revision)
-                    if case.attempt >= 2 and case.brand.casefold() in self.cfg.approval_brands:
+                    record(session, case, "consent", revision=case.revision, action=ctx.proposed)
+                    if (
+                        ctx.proposed == "reattempt"
+                        and case.attempt >= 2
+                        and case.brand.casefold() in self.cfg.approval_brands
+                    ):
                         case.phase = "review"
                         record(session, case, "desk_required")
                         return self._finish(session, case, "review")
-                    return self._write(session, case, "reattempt")
+                    return self._write(session, case, ctx.proposed)
                 if case.phase == "review":
                     return self._finish(session, case, "review")
+                if ctx.proposed == "address":
+                    return self._finish(session, case, "details")
+                case.phase = "collect"
                 return self._finish(
                     session, case, "slot" if case.day else "day" if case.slot else "ask"
                 )
-            selection = lang.choice(text, today)
             if (
-                selection.invalid
-                or lang.match(r"no|nope|nahi|नहीं|இல்லை", text)
-                and not (selection.day or selection.slot)
+                not has_time
+                and text not in {"no", "nope", "nahi", "नहीं", "இல்லை"}
+                and (
+                    details.is_address(text)
+                    or ctx.proposed == "address"
+                    or case.reason == "ADDRESS_ISSUE"
+                    and case.phase == "collect"
+                    and not case.day
+                    and not case.slot
+                )
             ):
+                return self._address(session, case, ctx, raw)
+            if selection.invalid or no and not (selection.day or selection.slot):
+                ctx.proposed = "reattempt"
                 case.day, case.slot, case.phase = None, None, "collect"
                 record(session, case, "proposal_cleared")
                 return self._finish(session, case, "invalid" if selection.invalid else "ask")
             if not (selection.day or selection.slot):
                 if case.phase == "review":
                     return self._finish(session, case, "review")
+                if case.phase == "recognise":
+                    return self._finish(session, case, "unrecognised")
                 return self._finish(
                     session,
                     case,
-                    "confirm"
+                    CONFIRM[ctx.proposed]
                     if case.phase == "confirm"
                     else "slot"
                     if case.day
@@ -238,6 +477,7 @@ class Rescue:
                     if case.slot
                     else "ask",
                 )
+            ctx.proposed = "reattempt"
             proposed = selection.day or case.day, selection.slot or case.slot
             if proposed != (case.day, case.slot):
                 case.revision += 1
@@ -267,11 +507,7 @@ class Rescue:
                 "phase": case.phase,
                 "language": case.language,
                 "suppressed": case.suppressed,
-                "owner": "ops"
-                if case.phase in {"review", "ops", "suppressed", "opt_out_review"}
-                else "courier"
-                if case.phase in {"scheduled", "closed"}
-                else "agent",
+                "owner": owner(case),
                 "date": case.day,
                 "slot": case.slot,
                 "available_days": [d.isoformat() for d in lang.options(self.gateway.today())],
@@ -288,6 +524,7 @@ class Rescue:
                 "attempt_no": 2,
                 "reason_code": "CUSTOMER_NOT_REACHABLE",
                 "customer": {"preferred_language": "en"},
+                "address": {"city": "Delhi"},
                 "lose_reply": lose_reply,
             },
         )

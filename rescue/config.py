@@ -18,6 +18,8 @@ class Settings:
     demo_enabled: bool = False
     approval_brands: frozenset[str] = frozenset()
     ops_token: str = field(default="", repr=False)
+    reminder_seconds: int = 1200
+    handoff_seconds: int = 2400
 
     @classmethod
     def from_env(cls):
@@ -53,6 +55,10 @@ class Settings:
         brands = json.loads(os.getenv("DESK_APPROVAL_BRANDS", "[]"))
         if not isinstance(brands, list) or not all(isinstance(x, str) for x in brands):
             raise ValueError("DESK_APPROVAL_BRANDS must be a JSON array of brand names.")
+        reminder = int(os.getenv("REMINDER_AFTER_SECONDS", "1200"))
+        handoff = int(os.getenv("HANDOFF_AFTER_REMINDER_SECONDS", "2400"))
+        if reminder < 1 or handoff < 1:
+            raise ValueError("Reminder and handoff delays must be positive.")
         return cls(
             base,
             url,
@@ -61,4 +67,6 @@ class Settings:
             demo,
             frozenset(x.casefold().strip() for x in brands),
             os.getenv("OPS_TOKEN", ""),
+            reminder,
+            handoff,
         )

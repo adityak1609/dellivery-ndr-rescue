@@ -1,4 +1,4 @@
-"""Only structured data crosses this boundary. Never persist raw customer turns."""
+"""Structured diagnostics only. Private application data is sealed at rest."""
 
 import hashlib
 import hmac
@@ -66,6 +66,32 @@ class Action(Base):
     sends: Mapped[int] = mapped_column(default=0)
 
 
+class Context(Base):
+    """Separate table so existing pilot shipments remain readable after upgrade."""
+
+    __tablename__ = "case_context"
+    shipment: Mapped[str] = mapped_column(ForeignKey("shipments.id"), primary_key=True)
+    address: Mapped[bytes | None]
+    proposed: Mapped[str] = mapped_column(default="reattempt")
+    attempted: Mapped[float | None] = mapped_column(Float)
+    opened: Mapped[float | None] = mapped_column(Float)
+    resolved: Mapped[float | None] = mapped_column(Float)
+    reminded: Mapped[float | None] = mapped_column(Float)
+    operator: Mapped[str | None]
+    workspace: Mapped[str | None] = mapped_column(index=True)
+
+
+class Chat(Base):
+    """Access-controlled conversational content, separate from audit events."""
+
+    __tablename__ = "chat"
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shipment: Mapped[str] = mapped_column(ForeignKey("shipments.id"), index=True)
+    at: Mapped[float] = mapped_column(Float)
+    author: Mapped[str]
+    sealed: Mapped[bytes]
+
+
 class Event(Base):
     __tablename__ = "events"
     seq: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -113,10 +139,21 @@ class Store:
         return hmac.new(self.secret, json.dumps(parts).encode(), hashlib.sha256).hexdigest()
 
     def seal(self, awb, key):
-        return self.box.encrypt(json.dumps([awb, key]).encode())
+        return self.encrypt([awb, key])
+
+    def encrypt(self, data):
+        return self.box.encrypt(json.dumps(data).encode())
+
+    def decrypt(self, data):
+        return json.loads(self.box.decrypt(data))
+
+    def body(self, action):
+        if action.kind == "address":
+            return self.decrypt(action.payload["sealed"].encode())["body"]
+        return action.payload
 
     def credentials(self, case):
-        return json.loads(self.box.decrypt(case.sealed))
+        return self.decrypt(case.sealed)
 
     @contextmanager
     def locked(self, ref):

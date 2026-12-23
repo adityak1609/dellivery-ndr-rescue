@@ -28,6 +28,7 @@ def match(pattern, text):
 
 def opt_out(text):
     stripped = re.sub(r"\b(?:bus|metro|auto|tram|taxi|train|next)\s+stop\b", "", text)
+    stripped = stripped.replace("stop wasting my time", "")
     return match(
         r"stop(?:\s+(?:messaging|messages|contacting))?|unsubscribe|opt[ -]?out|"
         r"(?:do not|don't|dont|never) (?:text|contact|message|call|msg)(?: me)?|"
@@ -35,7 +36,8 @@ def opt_out(text):
         r"band karo|rok do|bas karo|बंद कर(?:ें|ो| दो)|रोक(?:ो| दें| दो)|"
         r"(?:संदेश|मैसेज|कॉल) (?:मत भेजो|न भेजें|मत करो|बंद)|"
         r"நிறுத்து(?:ங்கள்|ங்க|வும்)?|செய்தி வேண்டாம்|அனுப்பாதீர்கள்|"
-        r"niruth(?:u|unga|ungal)|message venam|msg venam|message anuppathinga",
+        r"niruth(?:u|unga|ungal)|message venam|msg venam|message anuppathinga|"
+        r"mat bhej(?:o|na)|band kar do|मैसेज मत करना|செய்திகளை நிறுத்தவும்",
         stripped,
     )
 
@@ -62,7 +64,10 @@ def language(text, previous):
         return "ta"
     if re.search(r"[\u0900-\u097f]", text) or text in {"hindi", "in hindi"}:
         return "hi"
-    if match("hinglish|kal|aaj|parso|parson|subah|shaam|dopahar|haan|nahi|chahiye|paas", text):
+    if match(
+        "hinglish|kal|aaj|parso|parson|subah|shaam|dopahar|haan|nahi|chahiye|paas|galat|bhej|karo|karta|lunga|kyun|batao|wapas",
+        text,
+    ):
         return "hi" if previous == "hi" and "hinglish" not in text else "hinglish"
     if match("english|tomorrow|today|morning|afternoon|evening|deliver|delivery", text):
         return "en"
@@ -150,16 +155,16 @@ COPY = {
         "Pinnar vara sonneergal. Endha naal, endha neram vasadhi?",
     ),
     "ADDRESS_ISSUE": (
-        "We couldn't find the address. Which detail needs correcting?",
-        "Pata nahin mila. Kya sudharna hai?",
-        "Address nahi mila. Kaunsi detail change karni hai?",
-        "Mugavari kidaikkavillai. Enna maatra vendum?",
+        "We couldn't find the address. Please share the house number, landmark and PIN.",
+        "Pata nahin mila. Ghar ka number, paas ki nishaani aur PIN bataayein.",
+        "Address nahi mila. House number, landmark aur PIN batayein.",
+        "Mugavari kidaikkavillai. Veettu enn, adaiyaalam, PIN sollunga.",
     ),
     "COD_NOT_READY": (
-        "Cash wasn't ready. Would another delivery time help?",
-        "Nagad taiyaar nahin tha. Kya doosre samay aayein?",
-        "Cash ready nahi tha. Delivery ka time badlein?",
-        "Panam thayaaraga illai. Veru nerathil varalaama?",
+        "Cash wasn't ready. Would you like a payment link or another delivery time?",
+        "Nagad taiyaar nahin tha. Bhugtaan ka link bhejein ya doosre samay aayein?",
+        "Cash ready nahi tha. Payment link bhejein ya delivery ka time badlein?",
+        "Panam thayaaraga illai. Panam selutha link vendumaa, veru nerathil varalaama?",
     ),
     "CUSTOMER_REFUSED": (
         "Delivery was declined. Would you still like this order?",
@@ -245,6 +250,78 @@ COPY = {
         "Delivery time change kar sakte hain. Kab aayein?",
         "Nerathai maatra udhavalaam. Eppodhu varalaam?",
     ),
+    "confirm_address": (
+        "Save this address?\n{address}\nReply yes to confirm.",
+        "Yeh pata darj karein?\n{address}\nHaan likhein.",
+        "Ye address save karein?\n{address}\nHaan likhein.",
+        "Indha mugavariyai semikkalaama?\n{address}\nAam ena badhil anuppavum.",
+    ),
+    "details": (
+        "Please send the house or flat number, street, a nearby landmark and six-digit PIN.",
+        "Ghar ka number, gali, paas ki nishaani aur chhah ankon ka PIN bataayein.",
+        "House number, street, landmark aur 6-digit PIN bhejein.",
+        "Veettu enn, theru, arugil ulla adaiyaalam, aaru ilakka PIN sollunga.",
+    ),
+    "bad_pin": (
+        "Please check the PIN and send a valid six-digit code.",
+        "Kripya chhah ankon ka sahi PIN bhejein.",
+        "Sahi 6-digit PIN bhejein.",
+        "Sariyaana aaru ilakka PIN anuppunga.",
+    ),
+    "unsupported": (
+        "We can't deliver to that PIN. Please check and send another PIN.",
+        "Is PIN par seva uplabdh nahin hai. Doosra PIN bhejein.",
+        "Is PIN par delivery nahi hoti. Doosra PIN bhejein.",
+        "Indha PIN-il sevai illai. Veru PIN anuppunga.",
+    ),
+    "address_saved": (
+        "Your address is updated. The desk still needs to arrange the next attempt.",
+        "Pata badal diya hai. Agla samay team tay karegi.",
+        "Address update ho gaya. Delivery slot abhi baaki hai.",
+        "Mugavari maatrappattadhu. Adutha nerathai kuzhu mudivu seiyum.",
+    ),
+    "confirm_payment": (
+        "Switch from cash and ask Dellivery to send a payment link? Reply yes to confirm.",
+        "Nagad ki jagah bhugtaan ka link bhejein? Haan likhein.",
+        "Cash ki jagah online payment link bhejein? Haan likhein.",
+        "Panam selutha link anuppalaama? Aam ena badhil anuppavum.",
+    ),
+    "payment_pending": (
+        "Dellivery sent a payment link. Payment is still pending.",
+        "Bhugtaan ka link bhej diya hai. Bhugtaan abhi baaki hai.",
+        "Payment link bhej diya hai. Payment abhi pending hai.",
+        "Link anuppappattadhu. Panam innum varavillai.",
+    ),
+    "confirm_return": (
+        "Should I mark this order for return? Reply yes to confirm.",
+        "Kya yeh order vaapas bhejna hai? Pushti ke liye haan likhein.",
+        "Order return ke liye mark karein? Haan likhein.",
+        "Indha orderai thiruppi anuppalaama? Aam ena badhil anuppavum.",
+    ),
+    "returned": (
+        "The return request has been recorded. Thank you for letting us know.",
+        "Vaapsi ka anurodh darj ho gaya hai. Dhanyavaad.",
+        "Return request record ho gayi hai. Shukriya.",
+        "Thiruppi anuppa korikkai padhivu seiyyappattadhu. Nandri.",
+    ),
+    "close_politely": (
+        "I'll close this chat now. Our delivery desk is available if you need help.",
+        "Yeh baatcheet yahin samaapt karte hain. Sahaayata ke liye team se sampark karein.",
+        "Chat yahin close karte hain. Help ke liye delivery team se contact kar sakte hain.",
+        "Inge uraiyaadalai mudikkiren. Udhavikku engal kuzhuvai anugalaam.",
+    ),
+    "no_promise": (
+        "I can't offer that. Would you like another delivery attempt or a return?",
+        "Yeh sambhav nahin hai. Dobara aayein ya order vaapas bhejein?",
+        "Ye offer nahi kar sakte. Delivery dobara karein ya return?",
+        "Adhu iyalaadhu. Meendum varalaama alladhu thiruppi anuppalaama?",
+    ),
+    "reminder": (
+        "Would you still like help with your delivery? Reply STOP to opt out.",
+        "Kya delivery mein madad chahiye? Sandesh rokne ke liye STOP likhein.",
+        "Delivery mein help chahiye? Messages band karne ke liye STOP likhein.",
+        "Delivery-kku udhavi thevaiyaa? Niruththa STOP anuppavum.",
+    ),
 }
 SLOT_NAMES = dict(
     zip(
@@ -266,10 +343,10 @@ def opener(case):
     return f"{lead}\n{COPY[case.reason][lang]}\n{COPY['stop'][lang]}"
 
 
-def reply(case, key, today):
+def reply(case, key, today, address=""):
     idx = LANG.index(case.language) if case.language in LANG else 0
     when = f"{case.day} · {SLOT_NAMES[case.slot][idx]} IST" if case.day and case.slot else ""
-    msg = COPY[key][idx].format(when=when)
+    msg = COPY[key][idx].format(when=when, address=address)
     if key in {"invalid", "day", "ask"}:
         msg += "\n" + " / ".join(d.isoformat() for d in options(today)) + " (IST)"
     return msg

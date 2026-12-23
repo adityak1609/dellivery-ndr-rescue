@@ -31,6 +31,8 @@ class FakeTMS:
         self.remark = ""
         self.before_post = None
         self.already_suppressed = False
+        self.pin_allowed = True
+        self.city = "Test City"
 
     def clock(self):
         return self.now
@@ -44,6 +46,15 @@ class FakeTMS:
         assert req.url.host == "test.invalid"
         path = req.url.path
         self.requests.append((req.method, path, token, self.now))
+        if path.startswith("/v1/pincodes/"):
+            return httpx.Response(
+                200,
+                json={
+                    "pincode": path.split("/")[-1],
+                    "serviceable": self.pin_allowed,
+                    "valid": True,
+                },
+            )
         if path == "/v1/ndr":
             awb = req.url.params["awb"]
             self.states.setdefault(
@@ -53,6 +64,8 @@ class FakeTMS:
                     "status": "NDR",
                     "next_attempt": None,
                     "opted_out": self.already_suppressed,
+                    "payment_mode": "COD",
+                    "address": {"line1": "Private Test Address", "city": self.city},
                 },
             )
             return httpx.Response(
@@ -87,7 +100,13 @@ class FakeTMS:
         # The persisted key and unchanged payload must be visible BEFORE every send.
         with self.app.state.service.store.session() as s:
             saved = s.get(Action, key)
-            assert saved and saved.payload == payload and saved.state == "sending"
+            assert saved and saved.state == "sending"
+            if saved.kind == "address":
+                assert list(saved.payload) == ["sealed"]
+                equal = self.app.state.service.store.body(saved) == payload
+                assert equal
+            else:
+                assert saved.payload == payload
         self.writes.append((key, payload))
         if self.before_post:
             self.before_post()
@@ -108,6 +127,18 @@ class FakeTMS:
             if path.endswith("/opt-out"):
                 assert payload == {}
                 state["opted_out"] = True
+            elif path.endswith("/address"):
+                assert (
+                    self.pin_allowed
+                    and self.requests[-2][1] == "/v1/pincodes/" + payload["pincode"]
+                )
+                state["address"] = payload
+            elif path.endswith("/payment-mode"):
+                assert payload == {"mode": "prepaid"}
+                state.update(payment_mode="PREPAID_PENDING", payment_link="private-test-link")
+            elif path.endswith("/rto"):
+                assert payload.get("reason")
+                state["status"] = "RTO_CONFIRMED"
             else:
                 assert path.endswith("/reattempt")
                 state.update(

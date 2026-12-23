@@ -16,6 +16,11 @@ class Receipt(Base):
 class DemoGateway(Gateway):
     def request(self, tenant, key, path, *, action=None, params=None):
         with self.store.session.begin() as db:
+            if action is None:
+                self.reserve(tenant)
+            if path.startswith("/v1/pincodes/"):
+                pin = path.rsplit("/", 1)[-1]
+                return 200, {"pincode": pin, "valid": True, "serviceable": pin != "999999"}
             case = db.scalar(select(Case).where(Case.tenant == tenant, Case.demo.is_(True)))
             if not case:
                 return 404, {}
@@ -32,15 +37,30 @@ class DemoGateway(Gateway):
                 )
                 db.add(receipt)
             if action is None:
-                return 200, receipt.snapshot
-            if action.kind == "opt-out":
+                pass
+            elif action.kind == "opt-out":
                 receipt.snapshot = {**receipt.snapshot, "opted_out": True}
+            elif action.kind == "rto":
+                receipt.snapshot = {**receipt.snapshot, "status": "RTO_CONFIRMED"}
+            elif action.kind == "payment-mode":
+                receipt.snapshot = {
+                    **receipt.snapshot,
+                    "payment_mode": "PREPAID_PENDING",
+                    "payment_link": "simulated",
+                }
+            elif action.kind == "address":
+                receipt.snapshot = {**receipt.snapshot, "private_address": action.payload["sealed"]}
             else:
                 receipt.snapshot = {
                     **receipt.snapshot,
                     "status": "REATTEMPT_SCHEDULED",
                     "next_attempt": {k: action.payload[k] for k in ("date", "slot")},
                 }
-                if case.lose_reply and action.sends == 1:
-                    return 0, {}
-            return 200, receipt.snapshot
+            if action and action.kind != "opt-out" and case.lose_reply and action.sends == 1:
+                return 0, {}
+            snapshot = receipt.snapshot.copy()
+            if "private_address" in snapshot:
+                snapshot["address"] = self.store.decrypt(snapshot.pop("private_address").encode())[
+                    "body"
+                ]
+            return 200, snapshot

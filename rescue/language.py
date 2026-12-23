@@ -322,6 +322,18 @@ COPY = {
         "Delivery mein help chahiye? Messages band karne ke liye STOP likhein.",
         "Delivery-kku udhavi thevaiyaa? Niruththa STOP anuppavum.",
     ),
+    "desk_check": (
+        "I've taken over your case. I'll check the delivery details before making any changes.",
+        "Ab main aapka maamla dekh raha hoon. Pehle delivery ki jaankari jaanchunga.",
+        "Ab main aapka case dekh raha hoon. Pehle delivery details check karunga.",
+        "Ungal korikkaiyai naan paarkkiren. Mudhalil delivery vivarangalai saripaarkkiren.",
+    ),
+    "desk_slot": (
+        "Which day and time would suit you? I'll check with dispatch before confirming.",
+        "Kaunsa din aur samay theek hai? Pehle team se jaanch karunga.",
+        "Kaunsa din aur slot chahiye? Pehle team se check karunga.",
+        "Endha naal, endha neram vasadhi? Mudhalil kuzhuvidam ketkiren.",
+    ),
 }
 SLOT_NAMES = dict(
     zip(

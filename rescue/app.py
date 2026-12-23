@@ -2,12 +2,14 @@
 
 import asyncio
 import logging
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -17,6 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .config import Settings
 from .demo import DemoGateway
+from .desk import Access, Desk
 from .service import Conflict, Missing, Rescue
 from .store import Store
 from .tms import Gateway, TransportFailure
@@ -39,6 +42,23 @@ class Turn(PrivateInput):
 
 class DemoStart(PrivateInput):
     lose_reply: bool = True
+    reason: Literal[
+        "CUSTOMER_NOT_REACHABLE",
+        "FUTURE_DELIVERY_REQUESTED",
+        "ADDRESS_ISSUE",
+        "COD_NOT_READY",
+        "CUSTOMER_REFUSED",
+    ] = "CUSTOMER_NOT_REACHABLE"
+    language: Literal["en", "hi", "hinglish", "ta", "unknown"] = "en"
+
+
+class DeskReply(PrivateInput):
+    template: str = Field(max_length=32)
+
+
+class FinalScan(PrivateInput):
+    outcome: Literal["delivered", "rto"]
+    cost_paise: int | None = Field(default=None, ge=0, le=100000000, strict=True)
 
 
 def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep):
@@ -47,6 +67,7 @@ def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep
     gateway = Gateway(store, cfg, transport=transport, now=now, sleep=sleep)
     demo = DemoGateway(store, cfg, now=now, sleep=sleep) if cfg.demo_enabled else None
     flow = Rescue(store, cfg, gateway, demo)
+    desk = Desk(flow)
 
     @asynccontextmanager
     async def lifecycle(app):
@@ -149,6 +170,60 @@ def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep
                     raise HTTPException(403, "forbidden")
                 return flow.turn(cid, "", desk=True)
 
+    def demo_workspace(request):
+        value = request.headers.get("x-demo-workspace")
+        if value is None:
+            return None
+        if not cfg.demo_enabled or not re.fullmatch("[a-f0-9]{48}", value):
+            raise HTTPException(403, "forbidden")
+        return store.fingerprint("workspace", value)
+
+    def access(request: Request):
+        workspace = demo_workspace(request)
+        operator = request.headers.get("x-desk-session", "")
+        if not re.fullmatch("[a-f0-9]{48}", operator):
+            raise HTTPException(403, "forbidden")
+        if workspace is None and (
+            not cfg.ops_token
+            or not secrets.compare_digest(
+                request.headers.get("authorization", "").encode(),
+                ("Bearer " + cfg.ops_token).encode(),
+            )
+        ):
+            raise HTTPException(403, "forbidden")
+        return Access(workspace, store.fingerprint("desk", operator))
+
+    DeskAccess = Annotated[Access, Depends(access)]
+    if cfg.demo_enabled or cfg.ops_token:
+
+        @api.get("/ops")
+        def ops():
+            return FileResponse(STATIC / "ops.html")
+
+        @api.get("/api/desk")
+        def queue(scope: DeskAccess):
+            return desk.queue(scope)
+
+        @api.get("/api/desk/{cid}")
+        def conversation(cid: str, scope: DeskAccess):
+            return desk.detail(cid, scope)
+
+        @api.post("/api/desk/{cid}/takeover")
+        def takeover(cid: str, scope: DeskAccess):
+            return desk.change(cid, scope)
+
+        @api.post("/api/desk/{cid}/release")
+        def release(cid: str, scope: DeskAccess):
+            return desk.change(cid, scope, release=True)
+
+        @api.post("/api/desk/{cid}/messages")
+        def desk_reply(cid: str, payload: DeskReply, scope: DeskAccess):
+            return desk.change(cid, scope, template=payload.template)
+
+        @api.post("/api/desk/{cid}/outcome")
+        def final_scan(cid: str, payload: FinalScan, scope: DeskAccess):
+            return desk.outcome(cid, scope, payload.outcome, payload.cost_paise)
+
     if cfg.demo_enabled:
 
         @api.get("/")
@@ -156,8 +231,21 @@ def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep
             return FileResponse(STATIC / "index.html")
 
         @api.post("/api/demo/conversations")
-        def start_demo(payload: DemoStart):
-            return flow.start_demo(payload.lose_reply)
+        def start_demo(payload: DemoStart, request: Request):
+            return flow.start_demo(
+                payload.lose_reply, demo_workspace(request), payload.reason, payload.language
+            )
+
+        @api.post("/api/demo/examples")
+        def examples(scope: DeskAccess):
+            return desk.examples(scope)
+
+        @api.get("/api/demo/conversations/{cid}/chat")
+        def customer_chat(cid: str, after: int = 0):
+            if not store.find_ref(cid, True):
+                raise Missing()
+            with store.session() as db:
+                return {"chat": desk.history(db, cid, after)}
 
         @api.post("/api/demo/conversations/{cid}/messages")
         def demo_turn(cid: str, payload: Turn):
@@ -167,6 +255,7 @@ def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep
         def demo_timeline(cid: str):
             return flow.timeline(cid, demo=True)
 
+    if cfg.demo_enabled or cfg.ops_token:
         api.mount("/assets", StaticFiles(directory=STATIC), name="assets")
 
     return api

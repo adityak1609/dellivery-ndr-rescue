@@ -1,7 +1,7 @@
 """A shipment owns the proposal, the consent revision, and the TMS action."""
 
 import secrets
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import or_, select
@@ -508,23 +508,37 @@ class Rescue:
                 "language": case.language,
                 "suppressed": case.suppressed,
                 "owner": owner(case),
+                "proposal": ctx.proposed if (ctx := s.get(Context, cid)) else "reattempt",
                 "date": case.day,
                 "slot": case.slot,
                 "available_days": [d.isoformat() for d in lang.options(self.gateway.today())],
                 "events": [{"at": ev.at, "kind": ev.kind, "detail": ev.detail} for ev in events],
             }
 
-    def start_demo(self, lose_reply):
+    def start_demo(
+        self,
+        lose_reply,
+        workspace=None,
+        reason="CUSTOMER_NOT_REACHABLE",
+        language="en",
+        *,
+        brand="Northstar",
+        attempt=2,
+    ):
         reference = secrets.token_hex(10).upper()
         return self.open(
             "DEMO" + reference,
             secrets.token_urlsafe(24),
             fixture={
-                "brand": "Northstar",
-                "attempt_no": 2,
-                "reason_code": "CUSTOMER_NOT_REACHABLE",
-                "customer": {"preferred_language": "en"},
+                "brand": brand,
+                "attempt_no": attempt,
+                "reason_code": reason,
+                "customer": {"preferred_language": language},
                 "address": {"city": "Delhi"},
+                "attempted_at": datetime.fromtimestamp(
+                    self.gateway.now() - 420, tz=UTC
+                ).isoformat(),
                 "lose_reply": lose_reply,
             },
+            workspace=workspace,
         )

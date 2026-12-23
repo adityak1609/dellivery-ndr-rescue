@@ -92,6 +92,13 @@ class Chat(Base):
     sealed: Mapped[bytes]
 
 
+class Outcome(Base):
+    __tablename__ = "physical_outcomes"
+    shipment: Mapped[str] = mapped_column(ForeignKey("shipments.id"), primary_key=True)
+    outcome: Mapped[str]
+    cost_paise: Mapped[int | None]
+
+
 class Event(Base):
     __tablename__ = "events"
     seq: Mapped[int] = mapped_column(Integer, primary_key=True)

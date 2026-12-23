@@ -110,6 +110,18 @@ def test_ist_range_and_sunday(tms):
     assert tms.writes[0][1]["date"] == "2026-12-29"
 
 
+def test_quota_wait_cannot_book_yesterday(tms):
+    tms.now = datetime(2026, 12, 21, 23, 59, 58, tzinfo=IST).timestamp()
+    tms.start()
+    tms.turn("today evening")
+    tms.failures = ["429"]
+    result = tms.turn("yes")
+    assert tms.now >= datetime(2026, 12, 22, tzinfo=IST).timestamp()
+    assert not tms.effects and len(tms.writes) == 1
+    assert tms.timeline()["phase"] == "collect"
+    assert "booked" not in result[0]["text"]
+
+
 def test_flag_and_brand_desk_override(tms):
     tms.app.state.service.cfg = replace(tms.settings, approval_brands=frozenset({"test brand"}))
     tms.start()

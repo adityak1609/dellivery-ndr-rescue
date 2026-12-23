@@ -123,11 +123,10 @@ class Store:
         lock_id = int.from_bytes(bytes.fromhex(ref[:16]), signed=True)
         with self.stripes[lock_id % len(self.stripes)]:
             if self.pg:
-                with self.locks.connect() as conn:
-                    conn.execute(text("select pg_advisory_lock(:n)"), {"n": lock_id})
-                    conn.commit()
-                    # NullPool closes the physical session, releasing the lock
-                    # on normal exit, exceptions, or process death.
+                with self.locks.begin() as conn:
+                    # The lock transaction has its own connection, separate from
+                    # action commits. It also works with transaction-mode pooling.
+                    conn.execute(text("select pg_advisory_xact_lock(:n)"), {"n": lock_id})
                     yield
             else:
                 # The SQLite local profile runs one process with threaded handlers.

@@ -67,11 +67,15 @@ class Gateway:
     def backoff(self, attempt):
         self.sleep((2**attempt) * random.uniform(0.25, 0.45))
 
-    def request(self, tenant, key, path, *, action=None, params=None):
+    def reserve(self, tenant):
         while (wait := self.store.budget(tenant, self.now())) > 0:
             if wait > 90:
                 raise TransportFailure(429)
             self.sleep(wait + 0.025)
+
+    def request(self, tenant, key, path, *, action=None, params=None):
+        if action is None:
+            self.reserve(tenant)
         headers = {"Authorization": "Bearer " + key}
         try:
             if action is not None:
@@ -134,6 +138,13 @@ class Gateway:
             if previous != "absent":
                 return previous
         while action.sends < 3:
+            # The wait may cross midnight in India. Check the day after waiting,
+            # and mark the dispatch only when the request can actually leave.
+            try:
+                self.reserve(case.tenant)
+            except TransportFailure:
+                record(session, case, "rate_limited")
+                return "unknown"
             if action.kind == "reattempt" and (
                 case.suppressed
                 or not valid_day(date.fromisoformat(action.payload["date"]), self.today())
@@ -143,10 +154,7 @@ class Gateway:
             action.sends += 1
             record(session, case, "write_started", action=action.kind, attempt=action.sends)
             session.commit()
-            try:
-                status, body = self.request(case.tenant, key, path, action=action)
-            except TransportFailure:
-                return "unknown"
+            status, body = self.request(case.tenant, key, path, action=action)
             if 200 <= status < 300:
                 if (
                     action.sends == 1

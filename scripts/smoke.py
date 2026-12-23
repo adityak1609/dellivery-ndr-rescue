@@ -10,9 +10,9 @@ from zoneinfo import ZoneInfo
 import httpx
 
 
-def run():
+def run(local_client=None):
     tms = os.environ["TMS_BASE_URL"].rstrip("/")
-    api = os.environ["RESCUE_APP_URL"].rstrip("/")
+    api = "http://localhost" if local_client else os.environ["RESCUE_APP_URL"].rstrip("/")
     if urlsplit(tms).scheme != "https" or (
         urlsplit(api).scheme != "https" and urlsplit(api).hostname not in {"localhost", "127.0.0.1"}
     ):
@@ -21,7 +21,8 @@ def run():
 
         def send(label, method, url, **kwargs):
             for n in range(4):
-                r = http.request(method, url, **kwargs)
+                client = local_client if local_client and url.startswith(api + "/") else http
+                r = client.request(method, url, **kwargs)
                 print(label, r.status_code, flush=True)
                 if r.status_code in (200, 201):
                     return r.json()
@@ -79,6 +80,7 @@ def run():
             "PASS: one external booking after repeated confirmation. Events:",
             [e["kind"] for e in track["events"]],
         )
+        return track
 
 
 if __name__ == "__main__":

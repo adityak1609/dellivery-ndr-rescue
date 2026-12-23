@@ -37,7 +37,7 @@ class Settings:
             ):
                 raise ValueError("Set TMS_BASE_URL to a trusted HTTPS endpoint.")
         url = os.getenv("DATABASE_URL", "")
-        if not url:
+        if not url or url == "sqlite:///.private/rescue.sqlite":
             Path(".private").mkdir(exist_ok=True)
             url = "sqlite:///.private/rescue.sqlite"
         for prefix in ("postgres://", "postgresql://"):

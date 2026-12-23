@@ -47,7 +47,7 @@ def confirmed(text):
         re.fullmatch(
             r"(?:yes|y|yeah|yep|ok(?:ay)?|sure|correct|confirm(?:ed)?|please confirm|book it|"
             r"haan+|han+|ha+n?|ji haan|theek hai|sahi hai|हाँ|हां|जी|सही है|ठीक है|"
-            r"ஆம்|ஆமாம்|சரி|seri|aama+m?|sari)"
+            r"ஆம்|ஆமாம்|சரி|seri|aam(?:a+m?)?|sari)"
             r"(?: (?:please|correct|confirm|book it|do it|go ahead|that's right|ji|sahi hai|"
             r"theek hai|kar do|सही है|ठीक है|कर दो|சரி|seri|sari))?",
             " ".join(words.split()),

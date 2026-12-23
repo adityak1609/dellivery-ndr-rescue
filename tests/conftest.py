@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import datetime
 
 import httpx
@@ -155,7 +156,7 @@ def tms(tmp_path):
     t = FakeTMS()
     t.settings = Settings(
         "https://test.invalid",
-        "sqlite:///" + (tmp_path / "test.sqlite").as_posix(),
+        os.getenv("TEST_DATABASE_URL") or "sqlite:///" + (tmp_path / "test.sqlite").as_posix(),
         Fernet.generate_key(),
         True,
         True,

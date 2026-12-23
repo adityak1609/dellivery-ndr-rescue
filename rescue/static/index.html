@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#112e2b">
   <title>NDR Rescue · Dellivery</title>
   <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/space.js" defer></script>
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -26,14 +27,22 @@
   <div class="product">NDR Rescue</div>
   <div class="spacer"></div>
   <span class="sim"><i></i> Simulator</span>
+  <a class="reset desk-link" href="/ops" target="_blank" rel="noopener">Ops desk ↗</a>
   <button class="reset" id="reset"><svg><use href="#refresh"/></svg>New case</button>
 </div></header>
 <main class="frame">
   <div class="casehead">
     <div>
       <div class="eyebrow">Shipment workspace</div>
-      <h1>Customer unreachable</h1>
-      <div class="meta"><strong id="brand">Northstar</strong><span id="awb">AWB ••••</span><span class="flag"><svg><use href="#flag"/></svg>Attempt 2</span></div>
+      <h1><select id="case-type" aria-label="Select a delivery problem">
+        <option value="CUSTOMER_NOT_REACHABLE">Customer unreachable</option>
+        <option value="FUTURE_DELIVERY_REQUESTED">Later delivery</option>
+        <option value="ADDRESS_ISSUE">Address issue</option>
+        <option value="COD_NOT_READY">Cash unavailable</option>
+        <option value="CUSTOMER_REFUSED">Delivery declined</option>
+      </select></h1>
+      <div class="meta"><strong id="brand">Northstar</strong><span id="awb">AWB ••••</span><span class="flag"><svg><use href="#flag"/></svg>Attempt 2</span>
+        <select id="pref" aria-label="Opening language"><option value="en">English</option><option value="hi">Hindi</option><option value="hinglish">Hinglish</option><option value="ta">Tamil</option><option value="unknown">Unknown</option></select></div>
     </div>
     <label class="scenario">
       <svg><use href="#bolt"/></svg>

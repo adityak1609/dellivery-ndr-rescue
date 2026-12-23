@@ -124,3 +124,14 @@ footer {justify-content:space-between;color:var(--muted);font-size:12px;padding:
   footer {font-size:11px}
 }
 @media(prefers-reduced-motion:reduce) {* {animation:none!important;transition:none!important}}
+.desk-link {text-decoration:none;color:var(--green);white-space:nowrap;font-weight:600}
+#case-type,#pref {cursor:pointer;color:inherit;background:transparent;font:inherit;letter-spacing:inherit;max-width:100%;border:0}
+#case-type option,#pref option {font:15px "Segoe UI",system-ui,sans-serif}
+#pref {border-bottom:1px dotted #819185;padding:3px}
+#case-type:focus-visible,#pref:focus-visible {outline:3px solid #df7528;outline-offset:2px}
+@media(max-width:560px){
+ .product {display:none}
+ .desk-link {font-size:12px}
+ #case-type {font-size:clamp(22px,6.7vw,30px)}
+ .meta {gap:8px}
+}

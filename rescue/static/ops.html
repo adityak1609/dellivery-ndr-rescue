@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#10483f">
+  <title>Operations · Dellivery NDR Rescue</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="/assets/ops.css">
+  <script src="/assets/space.js" defer></script>
+  <script src="/assets/ops.js" defer></script>
+</head>
+<body>
+<header><div class="frame bar">
+  <div class="brand"><span class="brandmark" aria-hidden="true"></span>Dellivery</div>
+  <div class="product">NDR Rescue</div>
+  <div class="spacer"></div>
+  <span class="sim"><i></i><span id="feed">Connecting</span></span>
+  <a class="reset" href="/" id="home">Customer chat ↗</a>
+  <a class="reset" id="switch" href="/ops?live">Staff sign in</a>
+</div></header>
+<main class="frame">
+  <div class="casehead">
+    <div><div class="eyebrow" id="scope">Simulator · Private workspace</div>
+      <h1>Operations desk</h1></div>
+    <button id="sample" class="primary">+ Add 6 example cases</button>
+  </div>
+  <form id="auth" hidden>
+    <label for="token">Desk access token</label>
+    <input id="token" autocomplete="off" type="password" required>
+    <button class="primary">Open desk</button>
+  </form>
+  <div role="alert" id="error" hidden></div>
+  <div id="desk" hidden>
+    <section id="metrics" aria-label="All cases in this workspace">
+      <div><span>Contacted</span><b id="contacted">—</b><small>Chat openers sent</small></div>
+      <div><span>Resolved</span><b id="resolved">—</b><small>Bookings and returns</small></div>
+      <div><span>Median resolution</span><b id="median">—</b><small id="timed">From failed attempt</small></div>
+      <div><span>Rescued</span><b id="rescued">—</b><small id="delivered">Awaiting delivery scans</small></div>
+      <div><span>Cost per rescue</span><b id="cost">—</b><small id="costText">Awaiting cost data</small></div>
+    </section>
+    <div class="filters">
+      <input id="find" type="search" placeholder="Search brand or AWB suffix" aria-label="Search brand or AWB suffix">
+      <select id="owner" aria-label="Case owner"><option value="">All owners</option><option value="ops">NDR desk</option><option value="agent">Assistant</option><option value="courier">Courier</option><option value="returns">Returns</option></select>
+      <select id="reason" aria-label="Failure reason"><option value="">All reasons</option></select>
+      <select id="phase" aria-label="Status"><option value="">All statuses</option></select>
+      <select id="lang" aria-label="Language"><option value="">All languages</option><option value="en">English</option><option value="hi">Hindi</option><option value="hinglish">Hinglish</option><option value="ta">Tamil</option><option value="unknown">Unknown</option></select>
+      <label><input type="checkbox" id="repeat"> Repeat attempts</label>
+      <button id="clear">Clear</button>
+    </div>
+    <div id="panels">
+      <section class="panel list" aria-label="Case list">
+        <h2>Shipments <span id="count"></span></h2>
+        <div id="rows"></div>
+      </section>
+      <section class="panel review">
+        <div id="blank"><div class="boxmark">✳</div><h2>No matching cases</h2><p id="hint">Open a customer chat or add example cases.</p></div>
+        <div id="view" hidden>
+          <div class="top"><div><h2 id="title"></h2><small id="description"></small></div>
+            <span id="badge"></span></div>
+          <div class="tabs">
+            <button id="conversation" aria-pressed="true">Conversation</button>
+            <button id="audit" aria-pressed="false">Timeline</button>
+            <span class="spacer"></span><span id="ownership"></span>
+          </div>
+          <div id="chat" aria-live="polite" role="log"></div>
+          <ol id="events" hidden></ol>
+          <div id="actions">
+            <div class="controls">
+              <button class="primary" id="take" hidden>Take over</button>
+              <button class="reset" id="release" hidden>Return to desk</button>
+              <button class="primary" id="approve" hidden>Approve booking</button>
+              <span id="explain"></span>
+            </div>
+            <form id="reply" hidden>
+              <select id="template" aria-label="Choose a reviewed reply"></select>
+              <button class="primary" id="send">Send reply</button>
+            </form>
+            <p id="preview" hidden></p>
+          </div>
+        </div>
+      </section>
+    </div>
+    <footer><span id="foot">Demo data · Simulated outcomes and costs</span><span>All times in IST</span></footer>
+  </div>
+</main>
+</body></html>

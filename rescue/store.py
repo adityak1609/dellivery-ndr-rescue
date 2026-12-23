@@ -176,7 +176,7 @@ class Store:
                 # The SQLite local profile runs one process with threaded handlers.
                 yield
 
-    def budget(self, tenant, now, pause=0):
+    def budget(self, tenant, now, pause=0, *, background=False):
         """Reserve a request start or return seconds to wait. Shared across replicas."""
         with self.budget_lock, self.session.begin() as session:
             if self.pg:
@@ -191,7 +191,18 @@ class Store:
             if pause:
                 b.until = max(b.until, now + pause)
                 return 0
-            wait = max(b.until, b.calls[0] + 60 if len(b.calls) >= 30 else 0) - now
+            if background:
+                # Never queue feed reads ahead of a durable customer action.
+                active = session.scalar(
+                    select(Action.id)
+                    .join(Case, Case.id == Action.shipment)
+                    .where(Case.tenant == tenant, Action.state.in_(("ready", "sending")))
+                    .limit(1)
+                )
+                if active:
+                    return 1
+            limit = 20 if background else 30
+            wait = max(b.until, b.calls[0] + 60 if len(b.calls) >= limit else 0) - now
             if wait <= 0:
                 b.calls = b.calls + [now]
                 return 0

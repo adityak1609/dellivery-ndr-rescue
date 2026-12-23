@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#10483f">
+  <title>Your delivery · Dellivery</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/customer.js" defer></script>
+</head>
+<body class="phone">
+<main class="chat card">
+  <header class="contact">
+    <div class="avatar" aria-hidden="true"><span class="brandmark"></span></div>
+    <div><h2>Dellivery</h2><small id="presence" role="status">Connecting…</small></div>
+  </header>
+  <div id="messages" role="log" aria-live="polite" aria-label="Delivery conversation"></div>
+  <div class="compose">
+    <div id="error" role="alert" hidden></div>
+    <div id="choices" aria-label="Choose language"></div>
+    <form id="composer">
+      <input id="message" aria-label="Your message" placeholder="Message…" autocomplete="off" maxlength="1500" required disabled>
+      <button class="send" aria-label="Send" disabled><svg viewBox="0 0 24 24"><path d="m3 4 18 8-18 8 3-8-3-8ZM6 12h15"/></svg></button>
+    </form>
+  </div>
+</main>
+</body>
+</html>

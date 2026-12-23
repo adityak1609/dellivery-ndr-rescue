@@ -100,6 +100,8 @@ function render(d){
   const reply=Object.keys(templates).length>0;
   show("take",d.claimable);show("release",reply);
   show("approve",live&&t.phase==="review"&&d.claimable);
+  show("chatlink",live&&!t.suppressed&&t.phase!=="closed");
+  if(live)el("chatlink").href="/chat#"+encodeURIComponent(selected);
   show("reply",reply);show("preview",reply);
   assign("explain",t.suppressed?"STOP received. All outgoing messages are blocked.":reply?"Assistant paused. Only you can reply.":
     d.claimable?"Takeover pauses the assistant and cancels reminders.":t.phase==="human"?"Another operator owns this chat.":"No outgoing messages available.");

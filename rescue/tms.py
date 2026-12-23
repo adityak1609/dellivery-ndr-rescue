@@ -92,15 +92,15 @@ class Gateway:
     def backoff(self, attempt):
         self.sleep((2**attempt) * random.uniform(0.25, 0.45))
 
-    def reserve(self, tenant):
-        while (wait := self.store.budget(tenant, self.now())) > 0:
-            if wait > 90:
+    def reserve(self, tenant, *, background=False):
+        while (wait := self.store.budget(tenant, self.now(), background=background)) > 0:
+            if background or wait > 90:
                 raise TransportFailure(429)
             self.sleep(wait + 0.025)
 
-    def request(self, tenant, key, path, *, action=None, params=None):
+    def request(self, tenant, key, path, *, action=None, params=None, background=False):
         if action is None:
-            self.reserve(tenant)
+            self.reserve(tenant, background=background)
         headers = {"Authorization": "Bearer " + key}
         try:
             if action is not None:
@@ -119,9 +119,9 @@ class Gateway:
             body = {}
         return r.status_code, body if isinstance(body, dict) else {}
 
-    def read(self, tenant, key, path, params=None):
+    def read(self, tenant, key, path, params=None, *, background=False):
         for attempt in range(4):
-            status, data = self.request(tenant, key, path, params=params)
+            status, data = self.request(tenant, key, path, params=params, background=background)
             if status == 200 and data:
                 return data
             if status not in (0, 200, 408, 429) and status < 500:
@@ -130,18 +130,44 @@ class Gateway:
                 self.backoff(attempt)
         raise TransportFailure(status)
 
-    def lookup(self, tenant, key, awb):
-        page = self.read(tenant, key, "/v1/ndr", {"awb": awb})
+    def page(self, tenant, key, number):
+        if type(number) is not int or number < 1:
+            raise ValueError("Expected a positive page number.")
+        result = self.read(
+            tenant,
+            key,
+            "/v1/ndr",
+            {"page": number, "status": "open", "per_page": 50},
+            background=True,
+        )
+        rows = result.get("data")
+        following = result.get("next_page")
+        if (
+            result.get("page") != number
+            or "next_page" not in result
+            or not isinstance(rows, list)
+            or len(rows) > 50
+            or following is not None
+            and (type(following) is not int or following <= number)
+        ):
+            raise TransportFailure(502)
+        return rows, following
+
+    def lookup(self, tenant, key, awb, *, background=False):
+        page = self.read(tenant, key, "/v1/ndr", {"awb": awb}, background=background)
         rows = page.get("data")
         if not isinstance(rows, list):
             raise TransportFailure(502)
         ndr = next((r for r in rows if isinstance(r, dict) and r.get("awb") == awb), None)
         if ndr is None:
             raise TransportFailure(404)
-        state = self.read(tenant, key, "/v1/shipments/" + awb)
+        return ndr, self.shipment(tenant, key, awb, background=background)
+
+    def shipment(self, tenant, key, awb, *, background=False):
+        state = self.read(tenant, key, "/v1/shipments/" + awb, background=background)
         if state.get("awb") != awb or not isinstance(state.get("opted_out"), bool):
             raise TransportFailure(502)
-        return ndr, state
+        return state
 
     def reconcile(self, session, case, action, awb, key):
         try:

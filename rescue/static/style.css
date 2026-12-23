@@ -125,6 +125,10 @@ footer {justify-content:space-between;color:var(--muted);font-size:12px;padding:
 }
 @media(prefers-reduced-motion:reduce) {* {animation:none!important;transition:none!important}}
 .desk-link {text-decoration:none;color:var(--green);white-space:nowrap;font-weight:600}
+.phone{display:grid;height:100dvh;place-items:center;background:#ecefeb}
+.phone .card{width:min(100%,530px);height:min(100dvh,840px)}
+.phone .contact{border:0}
+@media(max-width:560px){.phone .card{height:100dvh;border:0;border-radius:0}}
 #case-type,#pref {cursor:pointer;color:inherit;background:transparent;font:inherit;letter-spacing:inherit;max-width:100%;border:0}
 #case-type option,#pref option {font:15px "Segoe UI",system-ui,sans-serif}
 #pref {border-bottom:1px dotted #819185;padding:3px}

@@ -20,8 +20,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from .config import Settings
 from .demo import DemoGateway
 from .desk import Access, Desk
+from .intake import Intake
 from .service import Conflict, Missing, Rescue
-from .store import Store
+from .store import Case, Store
 from .tms import Gateway, TransportFailure
 
 STATIC = Path(__file__).parent / "static"
@@ -68,6 +69,7 @@ def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep
     demo = DemoGateway(store, cfg, now=now, sleep=sleep) if cfg.demo_enabled else None
     flow = Rescue(store, cfg, gateway, demo)
     desk = Desk(flow)
+    intake = Intake(flow) if cfg.feed_key else None
 
     @asynccontextmanager
     async def lifecycle(app):
@@ -83,12 +85,25 @@ def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep
                     except SQLAlchemyError:
                         logging.getLogger(__name__).error("Reminder scan failed")
 
-        worker = asyncio.create_task(reminders())
+        async def receive():
+            while not finished.is_set():
+                try:
+                    await asyncio.to_thread(intake.tick)
+                except (TransportFailure, SQLAlchemyError):
+                    logging.getLogger(__name__).warning("Intake deferred")
+                try:
+                    await asyncio.wait_for(finished.wait(), timeout=5)
+                except TimeoutError:
+                    continue
+
+        workers = [asyncio.create_task(reminders())]
+        if intake:
+            workers.append(asyncio.create_task(receive()))
         try:
             yield
         finally:
             finished.set()
-            await worker
+            await asyncio.gather(*workers)
             gateway.client.close()
             if demo:
                 demo.client.close()
@@ -102,6 +117,7 @@ def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep
         lifespan=lifecycle,
     )
     api.state.service = flow
+    api.state.intake = intake
 
     @api.middleware("http")
     async def protect(request: Request, call_next):
@@ -142,6 +158,22 @@ def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep
             db.execute(text("SELECT 1"))
         return {"status": "ok"}
 
+    if intake and cfg.webhook_token:
+
+        @api.post("/api/webhooks/ndr", status_code=202)
+        def webhook(payload: dict, authorization: str = Header(default="")):
+            if not secrets.compare_digest(
+                authorization.encode(), ("Bearer " + cfg.webhook_token).encode()
+            ):
+                raise HTTPException(403, "forbidden")
+            if payload.get("event", payload.get("type")) != "ndr.created":
+                raise HTTPException(422, "invalid_event")
+            try:
+                intake.enqueue(payload.get("data", payload.get("ndr", payload)), "webhook")
+            except (ValueError, TypeError):
+                raise HTTPException(422, "invalid_event") from None
+            return {"accepted": True}
+
     if cfg.eval_enabled:
 
         @api.post("/api/eval/conversations")
@@ -160,15 +192,33 @@ def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep
         def timeline(cid: str):
             return flow.timeline(cid)
 
-        if cfg.ops_token:
+    if cfg.ops_token:
 
-            @api.post("/api/ops/conversations/{cid}/approve")
-            def approve(cid: str, authorization: str = Header(default="")):
-                if not secrets.compare_digest(
-                    authorization.encode(), ("Bearer " + cfg.ops_token).encode()
-                ):
-                    raise HTTPException(403, "forbidden")
-                return flow.turn(cid, "", desk=True)
+        @api.post("/api/ops/conversations/{cid}/approve")
+        def approve(cid: str, authorization: str = Header(default="")):
+            if not secrets.compare_digest(
+                authorization.encode(), ("Bearer " + cfg.ops_token).encode()
+            ):
+                raise HTTPException(403, "forbidden")
+            return flow.turn(cid, "", desk=True)
+
+        @api.get("/chat")
+        def customer():
+            return FileResponse(STATIC / "customer.html")
+
+        @api.get("/api/chat/{cid}")
+        def history(cid: str, after: int = 0):
+            if not store.find_ref(cid, False):
+                raise Missing()
+            with store.session() as db:
+                return {
+                    "chat": desk.history(db, cid, after),
+                    "suppressed": db.get(Case, cid).suppressed,
+                }
+
+        @api.post("/api/chat/{cid}")
+        def message(cid: str, payload: Turn):
+            return flow.turn(cid, payload.text)
 
     def demo_workspace(request):
         value = request.headers.get("x-demo-workspace")

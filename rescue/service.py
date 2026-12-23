@@ -78,7 +78,7 @@ class Rescue:
             session.flush()
         return ctx
 
-    def open(self, awb, key, *, fixture=None, workspace=None):
+    def open(self, awb, key, *, fixture=None, workspace=None, feed=None):
         is_demo = fixture is not None
         tenant = self.store.fingerprint("demo" if is_demo else self.cfg.tms_url, key)
         ref = self.store.fingerprint(tenant, awb)
@@ -96,6 +96,8 @@ class Rescue:
             session.commit()
             if is_demo:
                 ndr, state = fixture, {"status": "NDR", "opted_out": False}
+            elif feed is not None:
+                ndr, state = feed, self.gateway.shipment(tenant, key, awb, background=True)
             else:
                 ndr, state = self.gateway.lookup(tenant, key, awb)
             reason = ndr.get("reason_code")
@@ -153,7 +155,14 @@ class Rescue:
                 workspace=workspace,
             )
             session.add(ctx)
-            record(session, case, "ndr_received", reason=reason, attempt=attempt)
+            record(
+                session,
+                case,
+                "ndr_received",
+                reason=reason,
+                attempt=attempt,
+                source="demo" if is_demo else feed["source"] if feed else "eval",
+            )
             if attempt >= 2:
                 record(session, case, "repeat_attempt_flagged")
             if case.suppressed or state.get("status") != "NDR" or state.get("next_attempt"):

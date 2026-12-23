@@ -20,13 +20,23 @@ class Settings:
     ops_token: str = field(default="", repr=False)
     reminder_seconds: int = 1200
     handoff_seconds: int = 2400
+    feed_key: str = field(default="", repr=False)
+    webhook_token: str = field(default="", repr=False)
 
     @classmethod
     def from_env(cls):
         hooks = os.getenv("ENABLE_EVAL_HOOKS", "").lower() == "true"
         demo = os.getenv("ENABLE_DEMO", "").lower() == "true"
         base = os.getenv("TMS_BASE_URL", "").strip().rstrip("/")
-        if hooks:
+        feed = os.getenv("FEED_TMS_KEY", "")
+        if feed and (
+            not os.getenv("OPS_TOKEN")
+            or not feed.isascii()
+            or not feed.isprintable()
+            or " " in feed
+        ):
+            raise ValueError("Feed ingestion requires a valid feed credential and OPS_TOKEN.")
+        if hooks or feed:
             u = urlsplit(base)
             local = u.hostname in {"127.0.0.1", "localhost", "::1"}
             if (
@@ -47,7 +57,7 @@ class Settings:
                 url = "postgresql+psycopg://" + url[len(prefix) :]
         secret = os.getenv("RESCUE_SECRET", "").encode()
         if not secret:
-            if hooks or not url.startswith("sqlite"):
+            if hooks or feed or os.getenv("OPS_TOKEN") or not url.startswith("sqlite"):
                 raise ValueError("Set a persistent RESCUE_SECRET before enabling the API.")
             # An isolated demo never handles real TMS credentials.
             secret = Fernet.generate_key()
@@ -69,4 +79,6 @@ class Settings:
             os.getenv("OPS_TOKEN", ""),
             reminder,
             handoff,
+            feed,
+            os.getenv("FEED_WEBHOOK_TOKEN", ""),
         )

@@ -33,6 +33,7 @@ class FakeTMS:
         self.already_suppressed = False
         self.pin_allowed = True
         self.city = "Test City"
+        self.pages = {}
 
     def clock(self):
         return self.now
@@ -56,6 +57,10 @@ class FakeTMS:
                 },
             )
         if path == "/v1/ndr":
+            if "page" in req.url.params:
+                page = int(req.url.params["page"])
+                assert req.url.params["per_page"] == "50" and req.url.params["status"] == "open"
+                return httpx.Response(200, json=self.pages[page])
             awb = req.url.params["awb"]
             self.states.setdefault(
                 (token, awb),
@@ -75,6 +80,8 @@ class FakeTMS:
                         {
                             "brand": "Test Brand",
                             "awb": awb,
+                            "ndr_id": "ndr-" + awb,
+                            "status": "open",
                             "reason_code": self.reason,
                             "attempt_no": self.attempt,
                             "courier_remark": self.remark,

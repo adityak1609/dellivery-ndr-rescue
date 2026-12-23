@@ -14,7 +14,7 @@ class Receipt(Base):
 
 
 class DemoGateway(Gateway):
-    def request(self, tenant, key, path, *, action=None, params=None):
+    def request(self, tenant, key, path, *, action=None, params=None, background=False):
         with self.store.session.begin() as db:
             if action is None:
                 self.reserve(tenant)

@@ -1,4 +1,4 @@
-# Proposed architecture
+# Architecture and rollout design
 
 **A booking belongs to a shipment.** The chat captures an authorised change. The database decides whether that change still needs to be sent. A single verified result serves the customer, the ops timeline and the synchronous evaluation hook.
 
@@ -14,7 +14,9 @@ flowchart LR
     W <-->|masked intent only| L[Extractor]
 ```
 
-Keep Next.js and Tailwind for the phone and desktop surfaces. Run one FastAPI codebase as an API process and an always-on worker. Postgres lets us persist consent, an immutable action and queued work in one transaction. That property matters more than introducing a separate message broker for the pilot. This is the target design. See [current implementation](../README.md) for the first slice. Source tags refer to the [evidence ledger](evidence.md).
+**Current build.** FastAPI serves static HTML, CSS and JavaScript for the phone chat, simulator and desk. The small number of views, same-origin credentials and single Docker deployment favour this over a second Next.js runtime. PostgreSQL stores consent, immutable actions, private conversations, feed work and structured events. Customer requests directly await transport completion. In-process background loops handle reminders, recovery and optional feed intake. Language extraction is local and deterministic. No model receives customer information. The browser refreshes the desk every four seconds. See the [runbook](operations.md) and [current implementation](../README.md).
+
+**Target design.** The diagram and sections below describe scaling beyond this deployment. A separate worker, optional structured model extraction, distinct recurring NDR episodes, a distributed job queue, named staff identity and server-sent events are design options. They are outside the current release. Source tags refer to the [evidence ledger](evidence.md).
 
 ## Intake, language and ownership
 

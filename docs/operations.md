@@ -1,0 +1,57 @@
+# Pilot operations
+
+## Run the desk
+
+Use [the simulator and desk](../README.md#run-the-demo) with synthetic data. The demo keeps a browser-specific workspace capability in local storage. Case identifiers are opaque. Anyone with the relevant capability can use that view. Do not put real information in simulated orders.
+
+For an isolated live pilot, configure a persistent `RESCUE_SECRET`, Postgres, the trusted `TMS_BASE_URL` and a high-entropy `OPS_TOKEN` in the host's secret store. Use `/ops?live` to sign in. The staff token stays in page memory. A random operator session in tab storage binds a claim. The pilot token grants access across all configured brands. Limit this deployment to trusted staff behind TLS and a restricted network. This token is unsuitable for sharing across independent businesses. Disable eval hooks on a production host. Do not log headers, request bodies, capability URLs or payment links.
+
+A desk agent can read encrypted conversation content through the authorised case view. The diagnostic timeline contains safe event descriptions and the AWB suffix. Agent and customer messages are encrypted at rest in a separate table. No raw turn is sent to a model. Limit staff access to the desk and agree a transcript retention period and deletion process with the client before production use.
+
+1. Search by brand or suffix and filter by owner, reason, language, attempt or state. Verify the shipment before acting. The live list refreshes every four seconds. The full list is filtered locally. Counters cover the whole workspace.
+2. Select **Take over**. A shipment lock serialises claims, customer turns and writes. The next automated response and reminder are blocked. Choose a reviewed reply and read the preview in the conversation language. Free-form staff text is intentionally disabled to enforce the promise policy. STOP blocks even staff replies.
+3. **Return to desk** releases the case to other staff. It leaves automation paused. A lost browser session currently requires administrator intervention to clear an abandoned claim. Approval of a second-attempt booking is separate from claiming the chat. Review the consent and slot on the timeline before using **Approve booking**.
+4. **Open customer view** opens the private chat. Treat the entire link as a credential. The customer can reply and view new replies or reminders. An approved channel for distributing private links is still required. Opening a web inbox is an outreach attempt. It does not establish that the customer read a message.
+5. After a confirmed address correction, follow up on a slot. For a pending payment, wait for settlement evidence. For STOP, work internally without outreach. For a transport conflict, compare live TMS state and the dispatch sheet before any corrective action. Never use a fresh write key to force an uncertain change.
+
+## Notifications and polling
+
+Set `FEED_TMS_KEY` only for a tenant approved for feed processing. This activates background polling for that tenant's open records. Supply `OPS_TOKEN` and use a stable secret. Keep both feed settings empty for eval-only testing. The supplied eval key stays attached to the canonical case. The feed never enumerates arbitrary eval credentials.
+
+- The optional receiver uses an independent `FEED_WEBHOOK_TOKEN` as a bearer credential. POST `/api/webhooks/ndr` accepts an envelope shaped like `{"event":"ndr.created","data":{"awb":"…","ndr_id":"…"}}`. It durably saves encrypted identifiers and acknowledges with 202. It fetches trusted context from the configured TMS. This is an adapter contract. The sandbox's live webhook authentication and envelope are unverified. No remote callback was registered.
+- Poll with `status=open` and `per_page=50`. Follow `next_page` to null and begin another sweep after a minute. The cursor advances only after records are enqueued. A crash can repeat a page. Inbox identity is the credential namespace and NDR ID. A shipment lock absorbs concurrent starts for the same AWB. Poll rows can omit status. Check each new shipment's live state before outreach.
+- The feed may use at most 20 of 30 request starts in a rolling minute. Pending customer writes preempt feed reads. A 429 pauses the credential according to Retry-After. No pause is shared across unrelated keys. After five unsuccessful processing cycles, an item enters the database inbox's review state. Monitor counts grouped by state in `feed_inbox`. Pre-case errors still need an operator alert and redrive workflow.
+- An initial 2,000-record historical backlog needs more than 100 minutes at this read budget, before retries. The 30-minute outreach target requires an agreed cutover cohort, a bulk suppression feed or more TMS capacity. Do not enable a full historical backfill for real customers without that agreement.
+- The ten-second maintenance loop checks silence and interrupted dispatches. After 20 minutes without a response it appends one reminder. Another 40 minutes of silence hands off to the desk. These are configurable pilot assumptions. Confirm timing and quiet hours before live outreach. Replying, opting out or transferring ownership cancels the reminder. Evaluation turns synchronously complete their own writes.
+
+## Brand controls
+
+`BRAND_POLICIES` is a JSON object indexed by case-insensitive brand name. The following is a synthetic example.
+
+```json
+{
+  "Northstar": {
+    "tone": "warm",
+    "actions": ["reattempt", "address", "rto"],
+    "languages": ["en", "hi", "hinglish", "ta"]
+  }
+}
+```
+
+The default neutral greeting supports all four languages and all four actions, including `payment-mode`. Warm tone adds a local greeting. Unsupported preferences fall back to the first enabled language. An explicit unsupported language request goes to the desk. Missing preferences receive a short English and Hindi opener if both are allowed. Out-of-policy actions go to the desk. STOP always works. Use `DESK_APPROVAL_BRANDS` for second-attempt approval exceptions. Restart after changing environment settings.
+
+## Outcome accounting
+
+Use `POST /api/desk/{id}/outcome` after receiving independent physical evidence. Use the same staff headers as the desk and a body such as `{"outcome":"delivered","cost_paise":300}` for a synthetic illustration. The only final states are `delivered` and `rto`. The first result is immutable through this pilot endpoint. An identical retry is safe. A conflicting result returns 409. Supply all allocated costs in integer paise or omit the field if unknown. Do not enter zero for an unknown expense.
+
+| Counter | Pilot definition |
+|---|---|
+| Contacted | Distinct cases with an opener recorded in web chat. Excludes blocked outreach. Delivery receipts and replies need separate reporting. |
+| Resolved | Distinct contacted cases with a verified re-attempt booking or confirmed return. Address, link and STOP cases stay open with the desk. |
+| Median resolution | Median time from a valid TMS attempt timestamp to first verified decision. Missing or negative durations are excluded. The timed count shows coverage. |
+| Rescued | Post-NDR deliveries divided by cases with final outcomes. The console shows the denominator and pending count. This provisional measure can be biased while results are outstanding. Evaluate the full eligible cohort only after maturity. |
+| Cost per rescue | All known costs for the same cases with final outcomes divided by delivered cases. Blank for incomplete cost coverage or zero deliveries. Include agent, channel, compute, staff and incremental delivery costs. |
+
+## Release limits
+
+The running deployment is local Docker Compose. Public hosting, notification delivery, the final scan feed, real costs, central identity, credential rotation, shared tenant mapping across rotated keys, repeated failure episodes for an existing AWB and production load remain open. A later failure on an already known AWB currently attaches to the existing case. It cannot independently authorise a new booking. Use the desk for these cases. Test language variants beyond the frozen development sample before expansion.

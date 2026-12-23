@@ -1,6 +1,6 @@
 # Dellivery NDR Rescue
 
-An end-to-end rescheduling pilot. A customer chooses a delivery slot, confirms the exact proposal and gets a result backed by TMS state. The desk sees the decision, any verification reads and the final booking on a shipment timeline. See the [verification report](docs/verification.md).
+An NDR pilot for missed cash-on-delivery shipments. Customers can reschedule, correct an address, request a payment link or confirm a return. The delivery desk can intervene, review the shipment history and track verified outcomes. See the [evaluation evidence](docs/verification.md) and [walkthrough, incident role-play and rollout measures](docs/walkthrough.md).
 
 ## Run the demo
 
@@ -18,6 +18,9 @@ Open [the local simulator](http://127.0.0.1:8790/). The simulator uses isolated 
 3. The simulated TMS saves the booking and drops the response. Watch the desk verify the shipment. Expect one write, one check and one booking.
 4. Repeat “yes” and verify the counts stay unchanged. Toggle the scenario off to open a fresh case. A clean success needs zero extra checks.
 5. On another case, send STOP. The chat closes silently and the desk owns the open NDR.
+6. Change the failure reason in the heading. Choose **Address issue**, try the unserved PIN and confirm. Expect zero writes. Send the synthetic correction `123456`, review the new recap and confirm again. Try **Cash unavailable** for a pending link or **Delivery declined** to distinguish recognising an order from consenting to return.
+7. Start a new conversation and open [Ops desk](http://127.0.0.1:8790/ops) in a second tab in the same browser. Match the AWB suffix, take over and send a reviewed reply. Return to the chat and reply as the customer. The bot stays paused. Return to the desk queue when finished.
+8. **Add 6 example cases** creates synthetic conversations and two simulated final outcomes. Test search, owner, language, reason, attempt and state filters. Metrics apply to the entire workspace. The two final examples illustrate one delivery, one return and ₹6 total spend. Real costs and final outcomes are unavailable without independent data.
 
 The containers restart when the local Docker engine runs. They are unavailable when the computer or engine is off. To pause the local deployment without removing stored cases, run `docker stop dellivery-ndr-api-1 dellivery-ndr-db-1`. Run the launcher again to resume.
 
@@ -30,13 +33,18 @@ The Windows launcher enables eval hooks locally. A standalone deployment enables
 | `POST /api/eval/conversations` | Body `{"awb":"…","tms_api_key":"…"}`. Returns `{"conversation_id":"…","messages":[{"text":"…"}]}`. The case retains the supplied credential encrypted. |
 | `POST /api/eval/conversations/{id}/messages` | Body `{"text":"…"}`. Returns `{"messages":[{"text":"…"}]}` after writes and any reconciliation. A suppressed turn returns `{"messages":[]}`. |
 | `GET /api/eval/conversations/{id}/timeline` | Structured events, attempt flag, owner and slot. No raw customer turns or credentials. |
-| `POST /api/ops/conversations/{id}/approve` | Available with eval hooks and `OPS_TOKEN`. Requires bearer auth. Approves a pending desk review following consent. |
+| `POST /api/ops/conversations/{id}/approve` | Requires `OPS_TOKEN` bearer auth. Approves a pending desk review following consent. |
+| `GET /ops` | Browser-scoped synthetic workspace. Open `/ops?live` for the staff desk with a configured token. |
+| `GET /api/desk`, `GET /api/desk/{id}` | Queue, metrics and protected conversation detail. Live calls require the staff token and a random 48-character lowercase hex `X-Desk-Session`. A demo workspace header always scopes access to that simulated workspace. |
+| `POST /api/desk/{id}/{operation}` | Operations include `takeover`, `release`, `messages` with an allowed template identifier and `outcome` with an independent final result. See [operations](docs/operations.md). |
+| `GET /chat` | Private customer view. The conversation capability is in the URL fragment. Staff can open the view from the live desk. No third-party chat delivery is configured. |
+| `POST /api/webhooks/ndr` | Optional authenticated notification receiver for the configured feed. Acknowledges after durable enqueue. This asynchronous endpoint is separate from the synchronous eval hooks. |
 | `GET /healthz` | Database connectivity and application health. |
 
 ## Why these choices
 
 - **Consent is shipment-scoped.** One canonical case per credential namespace and AWB absorbs repeated opens. The app serialises confirmations under a shipment lock. PostgreSQL advisory locks coordinate separate processes. A write row binds a revision to one persisted key and payload before sending. The key fingerprint assumes a stable sandbox key per tenant. Key rotation and recurring delivery episodes need an explicit tenant and episode mapping before broader use.
-- **Response loss is recoverable.** A complete first response proves success. A timeout, write 5xx or partial response requires a shipment read before considering another POST. A retry reuses the original key, then checks fresh state. Conflicts and exhausted retries go to ops. A subsequent turn recovers an interrupted dispatch. There is no unattended recovery worker in this slice.
+- **Response loss is recoverable.** A complete first response proves success. A timeout, write 5xx or partial response requires a shipment read before considering another POST. A retry reuses the original key, then checks fresh state. Conflicts and exhausted retries go to ops. A recovery scan or the next turn resumes an interrupted dispatch under the same lock.
 - **Deterministic conversation.** Local parsers handle day, slot, language and consent. No LLM receives customer text. The app accepts English, Hindi, Hinglish and Tamil, with Romanised Hindi and Tamil templates. Free-form language outside the parser's vocabulary may need clarification. Slots follow IST, today through day +3, excluding Sunday.
 - **One deployable application.** FastAPI serves the chat assets and the API. The contained interaction needs no separate frontend server. Synchronous request handlers wait through verified write completion. SQLite is available for single-process development. Use Postgres for persistent hosting.
 
@@ -52,7 +60,10 @@ Build the [Dockerfile](Dockerfile) on an always-on Docker host. It runs without 
 | `ENABLE_EVAL_HOOKS` | Defaults off. Enable only on a trusted evaluation instance. |
 | `ENABLE_DEMO` | Enables the simulator at the root. The Docker image enables it by default. |
 | `DESK_APPROVAL_BRANDS` | JSON array of case-insensitive brand names. Empty by default. Second and later attempts always receive an ops flag. |
-| `OPS_TOKEN` | Optional secret for desk approval. Without it, the HTTP approval route stays disabled. |
+| `OPS_TOKEN` | Private staff credential for all live pilot cases, approvals and web chat. Leave unset on the public simulator. |
+| `BRAND_POLICIES` | Optional JSON per brand. Controls greeting tone, actions and languages. |
+| `REMINDER_AFTER_SECONDS`, `HANDOFF_AFTER_REMINDER_SECONDS` | Proposed pilot defaults of 1,200 seconds from opener and another 2,400 seconds from the reminder. |
+| `FEED_TMS_KEY`, `FEED_WEBHOOK_TOKEN` | Optional dedicated intake credential and distinct webhook bearer secret. Leave unset for the demo and normal eval. Enabling the feed starts processing open NDRs. |
 
 ## Test and verify
 
@@ -74,12 +85,17 @@ $env:TMS_BASE_URL = 'https://d2fx6o52qv8n2b.cloudfront.net'
 $env:RESCUE_APP_URL = 'http://127.0.0.1:8790'
 uv run python -m scripts.smoke
 uv run python -m scripts.lost_response
+uv run python -m scripts.smoke_actions
 ```
 
-The first command checks the deployed HTTP endpoint and independently reads TMS state. The second uses an isolated in-process client to discard a real successful response and verify that no further booking POST follows.
+The first command checks the deployed HTTP endpoint and independently reads TMS state. The second uses an isolated in-process client to discard a real successful response and verify that no further booking POST follows. The third checks address, payment switch, return and STOP against independent TMS reads.
+
+For the full private development replay run `uv run pytest -s tests/test_replay.py`. For the local two-screen smoke test run `node scripts/check_ui.cjs` with jsdom 29 available on `NODE_PATH`. It exercises the running deployment with synthetic orders only.
+
+The offline scorer accepts `uv run python -m scripts.evaluate dev` or, only for a frozen release, `uv run python -m scripts.evaluate holdout`. Both use the same assertions and fake transport. Commit the application, tests and scorer first. The command checks the private manifest and input hash, reads only the chosen partition into conversations, records the Git revision and writes aggregate totals in the ignored private directory. It returns exit code 1 on a mismatch and 2 on an incomplete evaluation. Report policy exceptions separately. Never use the held-out score to adjust behaviour.
 
 ## Scope
 
-This slice implements rescheduling, STOP, escalation, desk approval and a per-case timeline. The bulk feed, automatic reminder dispatch, address and prepaid changes, returns, full ops queue and outcome metrics are later slices. Address writes remain unavailable until the required serviceability check is in place. A booking proves scheduling only. Final rescue rates require physical delivery outcomes.
+The pilot uses a web inbox and polling in the browser. See [operating limits and production prerequisites](docs/operations.md). Chat links need an authorised distribution channel. The TMS sandbox supplies no verified final-delivery or spend feed. Leave the corresponding metrics unavailable until those inputs exist. A public always-on deployment is still pending.
 
 See [discovery](docs/discovery.md), [owner decisions](docs/review.md), [the target architecture](docs/architecture.md), [sandbox experiments](docs/sandbox.md) and [data analysis](docs/evidence.md).

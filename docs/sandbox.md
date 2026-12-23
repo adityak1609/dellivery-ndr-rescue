@@ -44,4 +44,6 @@ I used five new synthetic AWBs with simulated customer consent. All original rec
 
 ## Limits of this evidence
 
+**Follow-up on 23 December 2026 (S).** Two bulk pages of 50 records returned the next page numbers 2 and 3. All 100 records omitted the individual lookup's `status` field. The client accepts these rows on the open feed, then checks current shipment status and opt-out before outreach. The follow-up used a disposable sandbox tenant and displayed aggregate counts and field names only. See the [build verification](verification.md) for subsequent action and induced loss tests.
+
 The GETs following clean writes above were controlled observations for discovery. The application will skip them on a complete first response. A lost write response did not occur naturally. Key expiry, simultaneous submissions, cross-key isolation, webhook delivery and signature format, payment completion, final delivery reporting and an in-window Sunday rejection remain unverified. The probe's eligible calendar window was Monday through Thursday. Test ambiguous outcomes and concurrency deterministically after approval.

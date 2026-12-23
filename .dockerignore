@@ -1,0 +1,13 @@
+**
+!pyproject.toml
+!uv.lock
+!main.py
+!rescue/
+!rescue/*.py
+!rescue/static/
+!rescue/static/*.css
+!rescue/static/*.js
+!rescue/static/*.html
+!rescue/static/*.svg
+rescue/**/__pycache__/
+**/.env*

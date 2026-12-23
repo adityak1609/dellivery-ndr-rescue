@@ -1,6 +1,6 @@
 # Step 1 decision review
 
-**Recommendation.** Start with a confirmed re-attempt, from NDR receipt to the operator timeline. This tests customer consent and the costliest failure mode for the courier. Scheduling is relevant to **1,027 of 2,000 client failures (51.35%, N2–N3)**. Only 506 are first attempts. The remaining 521 depend on the second-attempt decision.
+**Recommendation.** Start with a confirmed re-attempt, from NDR receipt to the operator timeline. This tests customer consent and the costliest failure mode for the courier. Scheduling is relevant to **1,027 of 2,000 client failures (51.35%, N2–N3)**. Of those, 506 are first attempts. The remaining 521 qualify for the approved second-attempt policy below.
 
 [Discovery](discovery.md) · [Client SQL and sample breakdown](evidence.md) · [Conversation and ownership tables](playbook.md) · [Sandbox results](sandbox.md) · [Architecture](architecture.md)
 

@@ -1,0 +1,39 @@
+name: dellivery-ndr
+services:
+  api:
+    image: dellivery-ndr-rescue:local
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${RESCUE_PORT:-8790}:8000"
+    environment:
+      ENABLE_DEMO: "true"
+      ENABLE_EVAL_HOOKS: "${ENABLE_EVAL_HOOKS:-false}"
+      TMS_BASE_URL: "${TMS_BASE_URL:?Set the sandbox origin}"
+      DATABASE_URL: "postgresql+psycopg://rescue:${RESCUE_DB_PASSWORD:?Set a URL-safe password}@db:5432/rescue"
+      RESCUE_SECRET: "${RESCUE_SECRET:?Set a persistent Fernet key}"
+      DESK_APPROVAL_BRANDS: "${DESK_APPROVAL_BRANDS:-[]}"
+      OPS_TOKEN: "${OPS_TOKEN:-}"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      interval: 8s
+      timeout: 4s
+      retries: 5
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rescue
+      POSTGRES_PASSWORD: "${RESCUE_DB_PASSWORD:?Set a URL-safe password}"
+      POSTGRES_DB: rescue
+    volumes:
+      - delivery_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "rescue", "-d", "rescue"]
+      interval: 3s
+      timeout: 4s
+      retries: 12
+volumes:
+  delivery_data:

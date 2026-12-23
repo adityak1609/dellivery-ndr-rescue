@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
+from cryptography.fernet import InvalidToken
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -82,8 +83,9 @@ def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep
                 except TimeoutError:
                     try:
                         await asyncio.to_thread(flow.sweep)
-                    except SQLAlchemyError:
-                        logging.getLogger(__name__).error("Reminder scan failed")
+                        await asyncio.to_thread(flow.recover)
+                    except (SQLAlchemyError, InvalidToken):
+                        logging.getLogger(__name__).error("Background conversation check failed")
 
         async def receive():
             while not finished.is_set():

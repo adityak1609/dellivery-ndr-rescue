@@ -78,6 +78,7 @@ def evidence(kind, data, awb, payload, previous=None):
 class Gateway:
     def __init__(self, store, settings, transport=None, now=time.time, sleep=time.sleep):
         self.store, self.now, self.sleep = store, now, sleep
+        self.origin = settings.tms_url
         self.client = httpx.Client(
             base_url=settings.tms_url or "https://unused.invalid",
             transport=transport,
@@ -187,6 +188,11 @@ class Gateway:
     def send(self, session, case, action):
         """Caller owns the shipment lock. A committed 'sending' row can survive a crash."""
         awb, key = self.store.credentials(case)
+        # An environment change must never forward existing credentials to a new host.
+        tenant = self.store.fingerprint("demo" if case.demo else self.origin, key)
+        if tenant != case.tenant or self.store.fingerprint(tenant, awb) != case.reference:
+            record(session, case, "credential_scope_mismatch")
+            return "unknown"
         path = f"/v1/shipments/{awb}/{action.kind}"
         if action.state == "sending":
             # Recovery after a worker exited during IO. Never blindly resend.

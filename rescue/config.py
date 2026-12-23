@@ -4,9 +4,33 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+
+
+class Brand(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+    tone: Literal["neutral", "warm"] = "neutral"
+    actions: frozenset[Literal["reattempt", "address", "payment-mode", "rto"]] = frozenset(
+        {"reattempt", "address", "payment-mode", "rto"}
+    )
+    languages: tuple[Literal["en", "hi", "hinglish", "ta"], ...] = Field(
+        default=("en", "hi", "hinglish", "ta"), min_length=1
+    )
+
+
+def policies(value):
+    parsed = TypeAdapter(dict[str, Brand]).validate_json(value)
+    output = {k.strip().casefold(): v for k, v in parsed.items()}
+    if len(output) != len(parsed) or "" in output:
+        raise ValueError("Use distinct, nonempty brand names.")
+    return output
+
+
+DEFAULT_BRAND = Brand()
 
 
 @dataclass(frozen=True)
@@ -22,6 +46,10 @@ class Settings:
     handoff_seconds: int = 2400
     feed_key: str = field(default="", repr=False)
     webhook_token: str = field(default="", repr=False)
+    brands: dict[str, Brand] = field(default_factory=dict)
+
+    def brand(self, name):
+        return self.brands.get(name.strip().casefold(), DEFAULT_BRAND)
 
     @classmethod
     def from_env(cls):
@@ -81,4 +109,5 @@ class Settings:
             handoff,
             feed,
             os.getenv("FEED_WEBHOOK_TOKEN", ""),
+            policies(os.getenv("BRAND_POLICIES") or "{}"),
         )

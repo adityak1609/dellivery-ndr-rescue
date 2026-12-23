@@ -88,7 +88,7 @@ class Rescue:
                 return {
                     "conversation_id": case.id,
                     **messages(
-                        lang.opener(case)
+                        lang.opener(case, self.cfg.brand(case.brand))
                         if case.phase == "collect" and not case.suppressed and case.reminder_pending
                         else None
                     ),
@@ -140,6 +140,11 @@ class Rescue:
                 suppressed=state["opted_out"],
             )
             session.add(case)
+            policy = self.cfg.brand(case.brand)
+            if case.language not in policy.languages and not (
+                case.language == "unknown" and {"hi", "en"}.issubset(policy.languages)
+            ):
+                case.language = policy.languages[0]
             session.flush()
             before = details.usable(state.get("address") or ndr.get("address"))
             draft = {"city": before.get("city", "")}
@@ -177,9 +182,13 @@ class Rescue:
                 case.reminder_pending = True
                 ctx.opened = self.gateway.now()
                 record(session, case, "opener_sent", language=case.language)
-                opener = lang.opener(case)
+                opener = lang.opener(case, policy)
                 self._chat(session, case, "agent", opener)
                 output = messages(opener)
+                if lang.brand_handoff(case.reason, policy.actions):
+                    case.phase = "ops"
+                    case.reminder_pending = False
+                    record(session, case, "brand_handoff")
             session.commit()
             return {"conversation_id": case.id, **output}
 
@@ -239,7 +248,34 @@ class Rescue:
                     record(db, case, "silence_handoff", owner="ops")
                     db.commit()
 
+    def recover(self, only=None):
+        """Recover interrupted dispatches through the original immutable action."""
+        with self.store.session() as db:
+            jobs = db.execute(
+                select(Case.id, Case.reference)
+                .where(Case.phase.in_(("writing", "opting_out")), Case.id == only if only else True)
+                .limit(50)
+            ).all()
+        for cid, ref in jobs:
+            with self.store.locked(ref), self.store.session() as db:
+                case = db.get(Case, cid)
+                if case.phase not in {"writing", "opting_out"} or (case.demo and not self.demo):
+                    continue
+                if not case.demo and not (
+                    self.cfg.eval_enabled or self.cfg.feed_key or self.cfg.ops_token
+                ):
+                    continue
+                kind = "opt-out" if case.phase == "opting_out" else self.context(db, case).proposed
+                record(db, case, "dispatch_resumed", action=kind)
+                self._write(db, case, kind)
+
     def _write(self, session, case, kind):
+        if (
+            kind != "opt-out"
+            and kind not in self.cfg.brand(case.brand).actions
+            and case.phase != "writing"
+        ):
+            return self._restricted(session, case)
         existing = session.scalar(
             select(Action).where(
                 Action.shipment == case.id, Action.kind == kind, Action.revision == case.revision
@@ -273,6 +309,10 @@ class Rescue:
             case.phase = "opting_out" if kind == "opt-out" else "writing"
             record(session, case, "intent_saved", action=kind, revision=case.revision)
             session.commit()  # immutable key + payload + consent are durable before dispatch
+        elif existing.state in {"ready", "sending"}:
+            # The action lookup can autoflush a recovery event. End the local
+            # transaction before reserving quota on a separate connection.
+            session.commit()
         if existing.state in {"ready", "sending"}:
             transport = self.demo if case.demo else self.gateway
             existing.state = transport.send(session, case, existing)
@@ -306,6 +346,8 @@ class Rescue:
         return self._finish(session, case, "ops")
 
     def _propose(self, session, case, ctx, kind):
+        if kind not in self.cfg.brand(case.brand).actions:
+            return self._restricted(session, case)
         case.revision += 1
         case.day, case.slot = None, None
         case.phase = "confirm"
@@ -313,7 +355,14 @@ class Rescue:
         record(session, case, "action_proposed", action=kind, revision=case.revision)
         return self._finish(session, case, CONFIRM[kind])
 
+    def _restricted(self, session, case):
+        case.phase, case.reminder_pending = "ops", False
+        record(session, case, "brand_handoff")
+        return self._finish(session, case, "handoff")
+
     def _address(self, session, case, ctx, raw):
+        if "address" not in self.cfg.brand(case.brand).actions:
+            return self._restricted(session, case)
         case.day, case.slot, case.phase = None, None, "collect"
         ctx.proposed = "address"
         data = self.store.decrypt(ctx.address) if ctx.address else {"body": {}, "before": {}}
@@ -346,6 +395,20 @@ class Rescue:
             case.reminder_pending = False
             if lang.opt_out(text):
                 case.suppressed, case.reminder_pending = True, False
+                if case.phase == "writing":
+                    for unfinished in session.scalars(
+                        select(Action).where(
+                            Action.shipment == cid, Action.state.in_(("ready", "sending"))
+                        )
+                    ):
+                        unfinished.state = "unknown" if unfinished.sends else "cancelled"
+                        record(
+                            session,
+                            case,
+                            "ops_review",
+                            action=unfinished.kind,
+                            outcome=unfinished.state,
+                        )
                 self._chat(session, case, "customer", "STOP")
                 record(session, case, "stop_received")
                 record(session, case, "reminders_cancelled")
@@ -355,10 +418,20 @@ class Rescue:
             if case.phase in {"closed", "closed_chat"}:
                 return messages()
             self._chat(session, case, "customer", raw)
-            case.language = lang.language(text, case.language)
+            policy = self.cfg.brand(case.brand)
+            detected = lang.language(text, case.language)
+            if detected in policy.languages:
+                case.language = detected
             record(session, case, "incoming", language=case.language)
             if case.phase in {"human", "ops"}:
                 return self._finish(session, case)
+            if detected not in policy.languages and text in {
+                "english",
+                "hindi",
+                "hinglish",
+                "tamil",
+            }:
+                return self._restricted(session, case)
             if case.phase in RESULT.values():
                 record(session, case, "duplicate_prevented")
                 if lang.confirmed(text):
@@ -367,6 +440,17 @@ class Rescue:
                 record(session, case, "desk_handoff")
                 return self._finish(session, case, "handoff")
             today = self.gateway.today()
+            if text in {"english", "hindi", "hinglish", "tamil"}:
+                if case.phase == "confirm":
+                    return self._finish(session, case, CONFIRM[ctx.proposed])
+                if case.phase == "review":
+                    return self._finish(session, case, "review")
+                key = (
+                    "cash_slot"
+                    if case.reason == "COD_NOT_READY" and "payment-mode" not in policy.actions
+                    else case.reason
+                )
+                return self._finish(session, case, key)
             if lang.match(r"idiots?|fuck\w*|useless|pagal|बेकार|முட்டாள்|போடா", text):
                 case.phase = "closed_chat"
                 record(session, case, "chat_closed", owner="ops")
@@ -388,6 +472,8 @@ class Rescue:
                 record(session, case, "desk_handoff")
                 return self._finish(session, case, "handoff")
             selection = lang.choice(text, today)
+            if (selection.day or selection.slot) and "reattempt" not in policy.actions:
+                return self._restricted(session, case)
             no = lang.match(r"no|nope|nahi|नहीं|இல்லை", text)
             has_time = selection.day or selection.slot or selection.invalid
             denied = lang.match(

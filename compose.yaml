@@ -14,6 +14,11 @@ services:
       RESCUE_SECRET: "${RESCUE_SECRET:?Set a persistent Fernet key}"
       DESK_APPROVAL_BRANDS: "${DESK_APPROVAL_BRANDS:-[]}"
       OPS_TOKEN: "${OPS_TOKEN:-}"
+      BRAND_POLICIES: "${BRAND_POLICIES:-}"
+      REMINDER_AFTER_SECONDS: "${REMINDER_AFTER_SECONDS:-1200}"
+      HANDOFF_AFTER_REMINDER_SECONDS: "${HANDOFF_AFTER_REMINDER_SECONDS:-2400}"
+      FEED_TMS_KEY: "${FEED_TMS_KEY:-}"
+      FEED_WEBHOOK_TOKEN: "${FEED_WEBHOOK_TOKEN:-}"
     depends_on:
       db:
         condition: service_healthy

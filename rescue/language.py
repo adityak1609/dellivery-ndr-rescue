@@ -142,6 +142,18 @@ def choice(text: str, today: date) -> Choice:
 
 # Each row follows LANG order. Hindi and Tamil output are romanised for the pilot.
 COPY = {
+    "cash_slot": (
+        "Cash wasn't ready. Would another delivery time help?",
+        "Nagad taiyaar nahin tha. Kya doosre samay aayein?",
+        "Cash ready nahi tha. Delivery ka time badlein?",
+        "Panam thayaaraga illai. Veru nerathil varalaama?",
+    ),
+    "staff_only": (
+        "We couldn't deliver your order. Our delivery desk will review the issue.",
+        "Delivery nahin ho paayi. Hamari team jaanch karegi.",
+        "Delivery nahi ho paayi. Delivery team check karegi.",
+        "Delivery seiyya mudiyavillai. Engal kuzhu saripaarkkum.",
+    ),
     "CUSTOMER_NOT_REACHABLE": (
         "We missed you. When can we try again?",
         "Aapse sampark nahin hua. Dobara kab aayein?",
@@ -347,12 +359,37 @@ SLOT_NAMES = dict(
 )
 
 
-def opener(case):
+def opener(case, brand=None):
     lead = f"Dellivery · {case.brand} · AWB …{case.suffix}"
+    reason = case.reason
+    if brand:
+        if reason == "COD_NOT_READY" and "payment-mode" not in brand.actions:
+            reason = "cash_slot"
+        if brand_handoff(reason, brand.actions):
+            reason = "staff_only"
+        if brand.tone == "warm":
+            salutation = {
+                "hi": "Namaste",
+                "ta": "Vanakkam",
+                "en": "Hello",
+                "hinglish": "Namaste",
+                "unknown": "Hi / Namaste",
+            }
+            lead = salutation[case.language] + "! " + lead
     if case.language not in LANG:
-        return f"{lead}\n{COPY[case.reason][0]} / {COPY[case.reason][1]}\nSTOP to opt out / Sandesh rokne ke liye STOP."
+        return f"{lead}\n{COPY[reason][0]} / {COPY[reason][1]}\nSTOP to opt out / Sandesh rokne ke liye STOP."
     lang = LANG.index(case.language)
-    return f"{lead}\n{COPY[case.reason][lang]}\n{COPY['stop'][lang]}"
+    return f"{lead}\n{COPY[reason][lang]}\n{COPY['stop'][lang]}"
+
+
+def brand_handoff(reason, actions):
+    required = {
+        "ADDRESS_ISSUE": {"address"},
+        "COD_NOT_READY": {"payment-mode", "reattempt"},
+        "CUSTOMER_REFUSED": {"rto", "reattempt"},
+        "unrecognised": {"rto", "reattempt"},
+    }
+    return not required.get(reason, {"reattempt"}).intersection(actions)
 
 
 def reply(case, key, today, address=""):

@@ -1,1 +1,76 @@
-<!doctype html><html lang="en"><title>Dellivery NDR Rescue</title></html>
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#112e2b">
+  <title>NDR Rescue · Dellivery</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="parcel" viewBox="0 0 24 24"><path d="M3 7 12 2l9 5v10l-9 5-9-5ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5V13"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 1 7"/></symbol>
+  <symbol id="tick" viewBox="0 0 24 24"><path d="m4 13 5 5L20 6"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="send" viewBox="0 0 24 24"><path d="m3 4 18 8-18 8 3-8-3-8ZM6 12h15"/></symbol>
+  <symbol id="bubble" viewBox="0 0 24 24"><path d="M4 18a9 9 0 1 1 4 2L3 21zM8 10h8m-8 4h5"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m12 2 3 2 4 1 1 4 2 3-2 3-1 4-4 1-3 2-3-2-4-1-1-4-2-3 2-3 1-4 4-1Z"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="flag" viewBox="0 0 24 24"><path d="M5 21V4c5-5 9 4 15 0v10c-6 4-10-5-15 0"/></symbol>
+  <symbol id="bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 10-12h-8Z"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 6-8 11-8 11S4 17 4 11V5Z"/><path d="m8.5 11.5 2.5 2.5 4.5-5"/></symbol>
+</svg>
+<header><div class="frame bar">
+  <div class="brand"><span class="brandmark" aria-hidden="true"></span>Dellivery</div>
+  <div class="product">NDR Rescue</div>
+  <div class="spacer"></div>
+  <span class="sim"><i></i> Simulator</span>
+  <button class="reset" id="reset"><svg><use href="#refresh"/></svg>New case</button>
+</div></header>
+<main class="frame">
+  <div class="casehead">
+    <div>
+      <div class="eyebrow">Shipment workspace</div>
+      <h1>Customer unreachable</h1>
+      <div class="meta"><strong id="brand">Northstar</strong><span id="awb">AWB ••••</span><span class="flag"><svg><use href="#flag"/></svg>Attempt 2</span></div>
+    </div>
+    <label class="scenario">
+      <svg><use href="#bolt"/></svg>
+      <span><strong>Simulate a lost response</strong><small id="scenario-note">The TMS saves the booking but drops its reply.</small></span>
+      <input type="checkbox" role="switch" id="loss" checked aria-describedby="scenario-note">
+    </label>
+  </div>
+  <div id="error" role="alert" hidden></div>
+  <div class="workspace">
+    <section class="chat card" aria-labelledby="customer-title">
+      <div class="contact">
+        <div class="avatar"><svg><use href="#parcel"/></svg></div>
+        <div><h2 id="customer-title">Dellivery Assistant <svg><use href="#check"/></svg></h2>
+          <small id="contact-note">Customer chat</small></div>
+        <div class="spacer"></div><span id="language">English</span>
+      </div>
+      <div id="messages" role="log" aria-live="polite" aria-label="Customer conversation"></div>
+      <div class="compose">
+        <div id="choices" aria-label="Suggested replies"></div>
+        <form id="composer">
+          <input id="message" aria-label="Message as customer" placeholder="Reply as the customer…" autocomplete="off" maxlength="1500" required>
+          <button class="send" aria-label="Send reply"><svg><use href="#send"/></svg></button>
+        </form>
+      </div>
+    </section>
+    <section class="ops card" aria-label="Operations">
+      <div class="ops-head"><div><div class="eyebrow">Operations</div><h2>Shipment timeline</h2></div><span id="status" role="status">Opening</span></div>
+      <div class="counters">
+        <div><b id="writes">0</b><small>Write attempts</small></div>
+        <div><b id="checks">0</b><small>State checks</small></div>
+        <div><b id="bookings">0</b><small>Bookings</small></div>
+      </div>
+      <ol id="timeline" aria-label="Shipment events, newest first"></ol>
+      <div class="result"><svg><use href="#shield"/></svg><div><strong id="headline">Awaiting a slot</strong><small id="description">No write until the customer confirms.</small></div></div>
+    </section>
+  </div>
+  <footer><span>Demo shipment · Simulated TMS</span><span>All times in IST</span></footer>
+</main>
+</body>
+</html>

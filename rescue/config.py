@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -33,6 +34,21 @@ def policies(value):
 DEFAULT_BRAND = Brand()
 
 
+def slot_ends_ist(value: str) -> tuple[int, int, int]:
+    times = [item.strip() for item in value.split(",")]
+    if len(times) != 3 or not all(
+        re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]|24:00", item) for item in times
+    ):
+        raise ValueError("SLOT_ENDS_IST requires three HH:MM times.")
+    morning, afternoon, evening = (int(t[:2]) * 60 + int(t[3:]) for t in times)
+    if not 0 < morning < afternoon < evening:
+        raise ValueError("SLOT_ENDS_IST must increase from morning through evening.")
+    return morning, afternoon, evening
+
+
+DEFAULT_SLOT_ENDS = "12:00,16:00,20:00"
+
+
 @dataclass(frozen=True)
 class Settings:
     tms_url: str
@@ -47,6 +63,7 @@ class Settings:
     feed_key: str = field(default="", repr=False)
     webhook_token: str = field(default="", repr=False)
     brands: dict[str, Brand] = field(default_factory=dict)
+    slot_ends: tuple[int, int, int] = slot_ends_ist(DEFAULT_SLOT_ENDS)
 
     def brand(self, name):
         return self.brands.get(name.strip().casefold(), DEFAULT_BRAND)
@@ -110,4 +127,5 @@ class Settings:
             feed,
             os.getenv("FEED_WEBHOOK_TOKEN", ""),
             policies(os.getenv("BRAND_POLICIES") or "{}"),
+            slot_ends_ist(os.getenv("SLOT_ENDS_IST", DEFAULT_SLOT_ENDS)),
         )

@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from .details import PIN, usable
-from .language import valid_day
+from .language import SLOTS, options, valid_day
 from .store import record
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -78,6 +78,7 @@ def evidence(kind, data, awb, payload, previous=None):
 class Gateway:
     def __init__(self, store, settings, transport=None, now=time.time, sleep=time.sleep):
         self.store, self.now, self.sleep = store, now, sleep
+        self.slot_ends = settings.slot_ends
         self.origin = settings.tms_url
         self.client = httpx.Client(
             base_url=settings.tms_url or "https://unused.invalid",
@@ -89,6 +90,19 @@ class Gateway:
 
     def today(self):
         return datetime.fromtimestamp(self.now(), IST).date()
+
+    def can_book(self, day, slot):
+        now = datetime.fromtimestamp(self.now(), IST)
+        if not day or slot not in SLOTS:
+            return False
+        requested = date.fromisoformat(day)
+        return valid_day(requested, now.date()) and (
+            requested > now.date() or now.hour * 60 + now.minute < self.slot_ends[SLOTS.index(slot)]
+        )
+
+    def available_days(self, slot=None):
+        # With no slot selected, a day is available until its last slot closes.
+        return [d for d in options(self.today()) if self.can_book(d.isoformat(), slot or SLOTS[-1])]
 
     def backoff(self, attempt):
         self.sleep((2**attempt) * random.uniform(0.25, 0.45))
@@ -200,7 +214,7 @@ class Gateway:
             if previous != "absent":
                 return previous
         while action.sends < 3:
-            # The wait may cross midnight in India. Check the day after waiting,
+            # The wait may cross a slot cutoff or midnight. Recheck after waiting,
             # and mark the dispatch only when the request can actually leave.
             try:
                 if action.kind == "address":
@@ -222,9 +236,9 @@ class Gateway:
                 record(session, case, "rate_limited" if exc.status == 429 else "lookup_unavailable")
                 return "unknown"
             if action.kind == "reattempt" and (
-                case.suppressed
-                or not valid_day(date.fromisoformat(action.payload["date"]), self.today())
+                case.suppressed or not self.can_book(action.payload["date"], action.payload["slot"])
             ):
+                record(session, case, "slot_unavailable", revision=case.revision)
                 return "invalid"
             action.state = "sending"
             action.sends += 1

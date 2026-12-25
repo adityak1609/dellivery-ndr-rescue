@@ -174,9 +174,54 @@ class Choice:
     day: str | None
     slot: str | None
     invalid: bool = False
+    correction: bool = False
+
+
+WEEKDAYS = (
+    r"mon(?:day)?|somv?aar|som[wv]ar|सोमवार|திங்கள்(?:கிழமை|க்கிழமை)?",
+    r"tue(?:s(?:day)?)?|mangal[wv]a+r|मंगलवार|செவ்வாய்(?:கிழமை|க்கிழமை)?",
+    r"wed(?:nesday)?|budh[wv]a+r|बुधवार|புதன்(?:கிழமை|க்கிழமை)?",
+    r"thu(?:rs?(?:day)?)?|guru[wv]a+r|गुरुवार|बृहस्पतिवार|வியாழன்(?:கிழமை|க்கிழமை)?",
+    r"fri(?:day)?|shukra[wv]a+r|शुक्रवार|வெள்ளி(?:கிழமை|க்கிழமை)?",
+    r"sat(?:urday)?|shani[wv]a+r|शनिवार|சனி(?:கிழமை|க்கிழமை)?",
+    r"sun(?:day)?|ravi[wv]a+r|रविवार|ஞாயிறு|ஞாயிற்றுக்கிழமை",
+)
+NEGATED_TIME = (
+    r"not|no|can't|cant|cannot|won't|wont|don't|dont|doesn't|doesnt|isn't|isnt|"
+    r"unavailable|busy|except|avoid|skip|unable|nahi+n?|mat|नहीं|मत|"
+    r"வேண்டாம்|முடியாது|இல்லை|venam|vendam|mudiyathu"
+)
 
 
 def choice(text: str, today: date) -> Choice:
+    # Interpret the scope of a rejection before combining the day and slot.
+    # Never inherit the rejected part from an earlier recap.
+    if not match(NEGATED_TIME, text):
+        return _extract_time(text, today)
+    positive = []
+    exclusions = []
+    for clause in re.split(r"[,;.!?।]+|\b(?:but|instead|lekin|magar)\b|लेकिन|ஆனால்", text):
+        part = _extract_time(clause, today)
+        if match(NEGATED_TIME, clause) and (part.day or part.slot or part.invalid):
+            exclusions.append(part)
+        else:
+            positive.append(clause)
+    result = _extract_time(" ".join(positive), today)
+    if not exclusions:
+        return result
+    if result.invalid or not (result.day or result.slot):
+        return Choice(None, None, True)
+    for excluded in exclusions:
+        if excluded.invalid:
+            continue
+        if (not excluded.day or excluded.day == result.day) and (
+            not excluded.slot or excluded.slot == result.slot
+        ):
+            return Choice(None, None, True)
+    return Choice(result.day, result.slot, correction=True)
+
+
+def _extract_time(text: str, today: date) -> Choice:
     dates = set()
     # Consume longer phrases first, so 'day after tomorrow' cannot match two days.
     days = {
@@ -190,11 +235,14 @@ def choice(text: str, today: date) -> Choice:
         if match(pattern, remaining):
             dates.add(today + timedelta(days=offset))
             remaining = re.sub(pattern, " ", remaining)
-    for i, word in enumerate(
-        ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-    ):
+    for i, word in enumerate(WEEKDAYS):
         if match(word, text):
-            dates.add(today + timedelta(days=(i - today.weekday()) % 7))
+            if match(r"(?:last|past|previous|पिछले|கடந்த) (?:" + word + ")", text):
+                return Choice(None, None, True)
+            offset = (i - today.weekday()) % 7
+            if offset == 0 and match(r"(?:next|coming|agle|अगले|அடுத்த) (?:" + word + ")", text):
+                offset = 7
+            dates.add(today + timedelta(days=offset))
     try:
         for iso in re.findall(r"(?<!\d)\d{4}-\d\d-\d\d(?!\d)", text):
             dates.add(date.fromisoformat(iso))
@@ -221,7 +269,7 @@ def choice(text: str, today: date) -> Choice:
         len(dates) > 1
         or len(slots) > 1
         or any(not valid_day(d, today) for d in dates)
-        or match(r"yesterday|next week|night|midnight|रात|இரவு|raat|sunday|रविवार|ஞாயிறு", text)
+        or match(r"yesterday|next week|last week|night|midnight|रात|இரவு|raat", text)
     ):
         return Choice(None, None, True)
     return Choice(next(iter(dates)).isoformat() if dates else None, slots[0] if slots else None)
@@ -479,10 +527,11 @@ def brand_handoff(reason, actions):
     return not required.get(reason, {"reattempt"}).intersection(actions)
 
 
-def reply(case, key, today, address=""):
+def reply(case, key, today, address="", *, available_days=None):
     idx = LANG.index(case.language) if case.language in LANG else 0
     when = f"{case.day} · {SLOT_NAMES[case.slot][idx]} IST" if case.day and case.slot else ""
     msg = COPY[key][idx].format(when=when, address=address)
     if key in {"invalid", "day", "ask"}:
-        msg += "\n" + " / ".join(d.isoformat() for d in options(today)) + " (IST)"
+        days = options(today) if available_days is None else available_days
+        msg += "\n" + " / ".join(d.isoformat() for d in days) + " (IST)"
     return msg

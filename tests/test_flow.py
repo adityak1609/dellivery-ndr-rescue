@@ -111,6 +111,9 @@ def test_ist_range_and_sunday(tms):
 
 
 def test_quota_wait_cannot_book_yesterday(tms):
+    # Isolate the midnight boundary by allowing dispatch through 23:59 IST.
+    # The standard 20:00 cutoff during a 429 is exercised in test_safety.py.
+    tms.app.state.service.gateway.slot_ends = (720, 960, 1440)
     tms.now = datetime(2026, 12, 21, 23, 59, 58, tzinfo=IST).timestamp()
     tms.start()
     tms.turn("today evening")

@@ -13,6 +13,7 @@ services:
       DATABASE_URL: "postgresql+psycopg://rescue:${RESCUE_DB_PASSWORD:?Set a URL-safe password}@db:5432/rescue"
       RESCUE_SECRET: "${RESCUE_SECRET:?Set a persistent Fernet key}"
       DESK_APPROVAL_BRANDS: "${DESK_APPROVAL_BRANDS:-[]}"
+      SLOT_ENDS_IST: "${SLOT_ENDS_IST:-12:00,16:00,20:00}"
       OPS_TOKEN: "${OPS_TOKEN:-}"
       BRAND_POLICIES: "${BRAND_POLICIES:-}"
       REMINDER_AFTER_SECONDS: "${REMINDER_AFTER_SECONDS:-1200}"

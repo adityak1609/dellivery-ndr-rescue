@@ -60,6 +60,7 @@ Build the [Dockerfile](Dockerfile) on an always-on Docker host. It runs without 
 | `ENABLE_EVAL_HOOKS` | Defaults off. Enable only on a trusted evaluation instance. |
 | `ENABLE_DEMO` | Enables the simulator at the root. The Docker image enables it by default. |
 | `DESK_APPROVAL_BRANDS` | JSON array of case-insensitive brand names. Empty by default. Second and later attempts always receive an ops flag. |
+| `SLOT_ENDS_IST` | Morning, afternoon and evening end times in India, default `12:00,16:00,20:00`. Use three increasing 24-hour times. Each slot closes at the stated minute, including while waiting for consent, desk approval or a retry. |
 | `OPS_TOKEN` | Private staff credential for all live pilot cases, approvals and web chat. Leave unset on the public simulator. |
 | `BRAND_POLICIES` | Optional JSON per brand. Controls greeting tone, actions and languages. |
 | `REMINDER_AFTER_SECONDS`, `HANDOFF_AFTER_REMINDER_SECONDS` | Proposed pilot defaults of 1,200 seconds from opener and another 2,400 seconds from the reminder. |

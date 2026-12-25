@@ -282,6 +282,18 @@ def _extract_time(text: str, today: date) -> Choice:
 
 # Each row follows LANG order. Hindi and Tamil output are romanised for the pilot.
 COPY = {
+    "closed": (
+        "This case is closed.",
+        "Yeh mamla band hai.",
+        "Yeh case close hai.",
+        "Indha padhivu mudindhadhu.",
+    ),
+    "change_failed": (
+        "I couldn't verify the new slot. The delivery desk will check your booking.",
+        "Naya samay tay nahin hua. Team jaanch karegi.",
+        "Slot change confirm nahi hua. Desk check karega.",
+        "Pudhiya neram uruthi aagavillai. Kuzhu saripaarkkum.",
+    ),
     "cash_slot": (
         "Cash wasn't ready. Would another delivery time help?",
         "Nagad taiyaar nahin tha. Kya doosre samay aayein?",

@@ -8,7 +8,7 @@ from sqlalchemy import or_, select
 
 from . import details, intent
 from . import language as lang
-from .store import Action, Case, Chat, Context, Event, new_id, record
+from .store import Action, Case, Chat, Context, Event, new_id, prior_booking, record
 from .tms import TransportFailure
 
 
@@ -86,14 +86,30 @@ class Rescue:
         with self.store.locked(ref), self.store.session() as session:
             case = session.scalar(select(Case).where(Case.reference == ref))
             if case is not None:
-                return {
-                    "conversation_id": case.id,
-                    **messages(
-                        lang.opener(case, self.cfg.brand(case.brand))
-                        if case.phase == "collect" and not case.suppressed and case.reminder_pending
-                        else None
-                    ),
-                }
+                current = None
+                if not case.suppressed:
+                    # Replay the latest outgoing question without appending a second message.
+                    last = session.scalar(
+                        select(Chat)
+                        .where(Chat.shipment == case.id, Chat.author != "customer")
+                        .order_by(Chat.seq.desc())
+                        .limit(1)
+                    )
+                    if case.phase in {"writing", "ops", "human", "closed"}:
+                        current = lang.reply(
+                            case,
+                            "desk_check" if case.phase != "closed" else "closed",
+                            self.gateway.today(),
+                        )
+                    elif (
+                        case.phase in {"confirm", "review"}
+                        and case.day
+                        and not self.gateway.can_book(case.day, case.slot)
+                    ):
+                        return {"conversation_id": case.id, **self._expired_slot(session, case)}
+                    elif last:
+                        current = self.store.decrypt(last.sealed)
+                return {"conversation_id": case.id, **messages(current)}
             session.commit()
             if is_demo:
                 ndr, state = fixture, {"status": "NDR", "opted_out": False}
@@ -358,6 +374,10 @@ class Rescue:
             return self._finish(
                 session, case, "unsupported" if existing.state == "unsupported" else "bad_pin"
             )
+        if kind == "reattempt" and (prior := prior_booking(session, case.id)):
+            case.day, case.slot, case.phase = prior["date"], prior["slot"], "ops"
+            record(session, case, "ops_review", outcome=existing.state)
+            return self._finish(session, case, "change_failed")
         if existing.state == "invalid" and kind == "reattempt":
             case.phase, case.day, case.slot = "collect", None, None
             return self._finish(session, case, "invalid")
@@ -441,7 +461,7 @@ class Rescue:
                 return self._write(session, case, "opt-out")
             if case.phase == "writing":
                 return self._write(session, case, ctx.proposed)
-            if case.phase in {"closed", "closed_chat"}:
+            if case.phase == "closed":
                 return messages()
             self._chat(session, case, "customer", raw)
             policy = self.cfg.brand(case.brand)
@@ -463,8 +483,49 @@ class Rescue:
                 )
                 case.native_script = bool(previous and previous.detail.get("native"))
             record(session, case, "incoming", language=case.language, native=case.native_script)
-            if case.phase in {"human", "ops"}:
+            if ctx.operator or case.phase == "human":
                 return self._finish(session, case)
+            today = self.gateway.today()
+            selection = lang.choice(text, today)
+            timed = bool(selection.day or selection.slot)
+            if case.phase in {"ops", "closed_chat"}:
+                clear = (
+                    timed
+                    or details.is_address(text)
+                    or lang.order_decision(text) == "decline"
+                    or lang.match("prepaid|upi|payment link|pay online", text)
+                )
+                # Unknown writes need manual reconciliation before another action.
+                blocked = session.scalar(
+                    select(Action.id)
+                    .where(
+                        Action.shipment == cid,
+                        Action.state.in_(("unknown", "conflict", "sending", "ready")),
+                    )
+                    .limit(1)
+                )
+                if clear and not blocked and not lang.brand_handoff(case.reason, policy.actions):
+                    case.phase = "collect"
+                    case.day = case.slot = None
+                    ctx.proposed = "reattempt"
+                    record(session, case, "resumed")
+                elif case.phase == "ops" and not lang.confirmed(text):
+                    last = session.scalar(
+                        select(Event.detail)
+                        .where(Event.shipment == cid, Event.kind == "reply")
+                        .order_by(Event.seq.desc())
+                        .limit(1)
+                    )
+                    if not last or last.get("template") not in {
+                        "handoff",
+                        "ops",
+                        "desk_check",
+                        "change_failed",
+                    }:
+                        return self._finish(session, case, "desk_check")
+                    return self._finish(session, case)
+                else:
+                    return self._finish(session, case)
             if detected not in policy.languages and text in {
                 "english",
                 "hindi",
@@ -473,13 +534,24 @@ class Rescue:
             }:
                 return self._restricted(session, case)
             if case.phase in RESULT.values():
-                record(session, case, "duplicate_prevented")
-                if lang.confirmed(text):
+                if case.phase == "scheduled" and timed and not selection.invalid:
+                    if (selection.day or case.day, selection.slot or case.slot) == (
+                        case.day,
+                        case.slot,
+                    ):
+                        record(session, case, "duplicate_prevented")
+                        return self._finish(session, case, "scheduled")
+                    record(session, case, "change_requested")
+                    case.phase = "collect"
+                elif lang.confirmed(text) or lang.match(
+                    r"thanks|thank you|shukriya|dhanyavad|धन्यवाद|நன்றி", text
+                ):
+                    record(session, case, "duplicate_prevented")
                     return self._finish(session, case, case.phase)
-                case.phase = "ops"
-                record(session, case, "desk_handoff")
-                return self._finish(session, case, "handoff")
-            today = self.gateway.today()
+                else:
+                    case.phase = "ops"
+                    record(session, case, "desk_handoff")
+                    return self._finish(session, case, "handoff")
             if text in {"english", "hindi", "hinglish", "tamil"}:
                 if case.phase == "confirm":
                     return self._finish(session, case, CONFIRM[ctx.proposed])
@@ -491,8 +563,6 @@ class Rescue:
                     else case.reason
                 )
                 return self._finish(session, case, key)
-            selection = lang.choice(text, today)
-            timed = bool(selection.day or selection.slot)
             hint = None
             if self.extractor and (
                 data := intent.context(
@@ -542,6 +612,14 @@ class Rescue:
             if (selection.day or selection.slot) and "reattempt" not in policy.actions:
                 return self._restricted(session, case)
             bare_no = text in {"no", "nope", "nahi", "नहीं", "இல்லை"}
+            if (
+                bare_no
+                and case.phase in {"confirm", "review"}
+                and (prior := prior_booking(session, cid))
+            ):
+                case.phase, case.day, case.slot = "scheduled", prior["date"], prior["slot"]
+                record(session, case, "change_cancelled")
+                return self._finish(session, case, "scheduled")
             has_time = selection.day or selection.slot or selection.invalid
             decision = lang.order_decision(text)
             denied = decision == "unrecognised"
@@ -614,6 +692,37 @@ class Rescue:
                 )
             ):
                 return self._address(session, case, ctx, raw)
+            if (
+                not has_time
+                and not bare_no
+                and case.phase == "collect"
+                and not case.day
+                and not case.slot
+            ):
+                recent = session.scalars(
+                    select(Event.kind)
+                    .where(
+                        Event.shipment == cid,
+                        Event.kind.in_(
+                            (
+                                "unclear",
+                                "proposed",
+                                "action_proposed",
+                                "resumed",
+                                "partial_slot",
+                                "desk_handoff",
+                                "proposal_cleared",
+                            )
+                        ),
+                    )
+                    .order_by(Event.seq.desc())
+                    .limit(2)
+                ).all()
+                record(session, case, "unclear")
+                if recent == ["unclear", "unclear"]:
+                    case.phase = "ops"
+                    record(session, case, "desk_handoff")
+                    return self._finish(session, case, "handoff")
             if selection.invalid or (
                 not has_time and lang.match(lang.NEGATED_TIME + r"|nope", text)
             ):

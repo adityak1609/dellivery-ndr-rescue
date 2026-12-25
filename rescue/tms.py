@@ -11,7 +11,7 @@ import httpx
 
 from .details import PIN, usable
 from .language import SLOTS, options, valid_day
-from .store import record
+from .store import prior_booking, record
 
 IST = ZoneInfo("Asia/Kolkata")
 for name in ("httpx", "httpcore"):
@@ -67,6 +67,8 @@ def evidence(kind, data, awb, payload, previous=None):
     if data.get("status") == "REATTEMPT_SCHEDULED" and isinstance(nxt, dict):
         if all(nxt.get(k) == payload[k] for k in ("date", "slot")):
             return "applied"
+        if previous and nxt == previous:
+            return "absent"
         return "conflict"
     if data.get("opted_out") or data.get("status") == "RTO_CONFIRMED":
         return "conflict"
@@ -192,6 +194,8 @@ class Gateway:
                 if action.kind == "address"
                 else None
             )
+            if action.kind == "reattempt":
+                previous = prior_booking(session, case.id)
             outcome = evidence(action.kind, data, awb, self.store.body(action), previous)
         except TransportFailure:
             outcome = "unknown"

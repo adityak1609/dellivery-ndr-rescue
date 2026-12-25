@@ -66,6 +66,16 @@ class Action(Base):
     sends: Mapped[int] = mapped_column(default=0)
 
 
+def prior_booking(session, shipment):
+    action = session.scalar(
+        select(Action)
+        .where(Action.shipment == shipment, Action.kind == "reattempt", Action.state == "applied")
+        .order_by(Action.revision.desc())
+        .limit(1)
+    )
+    return {k: action.payload[k] for k in ("date", "slot")} if action else None
+
+
 class Context(Base):
     """Separate table so existing pilot shipments remain readable after upgrade."""
 

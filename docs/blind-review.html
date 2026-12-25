@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'">
+<title>Dellivery · Private message collection</title>
+<style>
+body{font:17px/1.5 system-ui;background:#f1f5f4;color:#142f37;margin:5vw auto;max-width:660px;padding:0 18px}
+main{background:white;border:1px solid #d4e1de;border-radius:16px;padding:24px}
+h1{font-size:1.6em;line-height:1.2}label{font-weight:600;display:block;margin-top:16px}
+select,textarea,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #84a29e;width:100%;box-sizing:border-box}
+button{margin:10px 0;background:#00644f;color:white;cursor:pointer}button:disabled{opacity:.5}
+progress{accent-color:#007960;width:100%}#remove{background:white;color:#00644f}
+</style>
+<h1>Private review · 50 customer messages</h1>
+<p>Work offline. Write your own fictional messages without looking at the bot, its prompts or tests. Use all four languages. No customer records, personal details or credentials. Save the file privately until the release and model are frozen.</p>
+<main>
+<strong id="count" aria-live="polite"></strong><progress max="50" value="0"></progress>
+<form>
+<label for="language">Customer language</label>
+<select id="language"><option value="en">English</option><option value="hi">Hindi</option><option value="hinglish">Hinglish</option><option value="ta">Tamil</option></select>
+<label for="label">Expected behaviour</label>
+<select id="label"><option value="human">Ask for a staff member</option><option value="opt_out">End messaging permanently</option><option value="contact">Keep messaging permission</option><option value="keep">Keep the parcel</option><option value="decline">Explicitly refuse the parcel</option><option value="confirm">Accept the proposed booking</option><option value="conditional">Agree only on a condition</option><option value="reschedule">Request a new delivery slot</option></select>
+<p id="scenario"></p>
+<label for="message">Your message</label>
+<textarea id="message" rows="4" required maxlength="350" dir="auto"></textarea>
+<button type="submit" id="add">Save message in memory</button>
+</form>
+<button id="remove">Undo last entry</button>
+<button id="save">Download private JSON lines</button>
+<p>Your entries stay in memory on this device. Closing this page clears them. Download before closing. Send the file to the independent evaluator only.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id), rows=[]
+function refresh(){
+  const counts={}
+  for(const r of rows)counts[r.label]=(counts[r.label]||0)+1
+  $('count').textContent=rows.length+' / 50  ·  '+Object.entries(counts).map(([l,n])=>l+' '+n).join(' · ')
+  document.querySelector('progress').value=rows.length
+  $('remove').disabled=$('save').disabled=!rows.length
+  $('add').disabled=rows.length>=50
+  $('scenario').textContent=({confirm:'The agent has just asked you to confirm Tuesday evening.',conditional:'The agent has just asked you to confirm Tuesday evening.',reschedule:'Today is Monday. Ask for Tuesday evening in your own words.',keep:'The courier reports a refusal. You still want the order.',decline:'The courier reports a refusal. You want to return the order.'})[$('label').value]||'You missed a delivery. The courier has started a chat.'
+}
+$('label').onchange=refresh
+document.querySelector('form').onsubmit=e=>{
+  e.preventDefault()
+  const text=$('message').value.trim()
+  if(!text||rows.length>=50||rows.some(r=>r.text.normalize().toLowerCase()===text.normalize().toLowerCase()))return alert('Enter a new, unique message.')
+  rows.push({text,language:$('language').value,label:$('label').value})
+  $('message').value=''
+  refresh()
+}
+$('remove').onclick=()=>{const r=rows.pop();for(const k of ['language','label'])$(k).value=r[k];$('message').value=r.text;refresh()}
+$('save').onclick=()=>{
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(new Blob(rows.map(r=>JSON.stringify(r)+'\n'),{type:'application/x-ndjson'}))
+  link.download=rows.length===50?'blind50.jsonl':'private-draft-'+rows.length+'.jsonl'
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+refresh()
+</script>
+</html>

@@ -83,6 +83,8 @@ The base Compose configuration defaults to `LLM_PROVIDER=off`. Set `LLM_PROVIDER
 
 Run `uv run pytest tests/test_model_delta.py` with `DELTA_MODE=off`, `oracle` or `hosted`. The first mode intentionally fails for model-dependent messages. The default oracle injects the expected class to isolate the routing logic. Only hosted mode exercises a configured provider. The 40 messages were written for development before the routing change. They give no unbiased estimate of customer accuracy. The return tests use a separate offline classifier fixture when inference is disabled. Disagreement, absence and false-positive votes have explicit regression tests.
 
+For an isolated [CPU evaluation](compose.qwen-trial.yaml), install [Qwen3 1.7B Q3_K_S](https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF) as `models/intent-qwen3.gguf` and verify SHA-256 `6b7ecc78b5941d658c5fb055c7987d4f7fe5289da64bb92e99d8022c99ce81c3`. Use one randomly generated sidecar secret in both the host’s private `models/intent.key` and `LLM_API_KEY` in its root-only environment. Never reuse a cloud key. Use this profile only in an isolated test environment. There is no published model port. This small model has material limitations on novel phrases.
+
 The optional fresh evaluation reads 50 labelled cases in the development replay format from `.private/fresh.jsonl` with `uv run python -m scripts.evaluate fresh`. Keep these files private. The fresh and held-out scorers each create a one-use lock before scoring. The held-out run is complete. Do not run it again.
 
 ## Configure a hosted instance

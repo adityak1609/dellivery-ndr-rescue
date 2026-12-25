@@ -4,6 +4,10 @@
 
 ## Classifier revision, 25 December
 
+**Public status at 23:32 IST.** The existing public release passed the repeated-confirmation booking smoke test twice on 25 December. The certificate was valid until 1 January 2027 at 02:36 UTC. The simulated renewal and reload passed. The public release still failed all four reported examples when probed separately. The negated refusal led to a confirmation question, abbreviated STOP and customer care stayed in collection, and the Tamil evening request lacked a slot. No disputed return was confirmed.
+
+**Staged image.** On the same host, the new code with the existing classifier passed all four checks against isolated sandbox shipments in a disposable container. The negated refusal and a follow-up yes caused no write. The other cases produced silent opt-out, human handoff and a Tamil evening recap. These checks used the service directly. Public HTTP continues to serve the previous release until a rollout is authorised.
+
 The 40 synthetic paraphrases in [the development challenge](../tests/test_model_delta.py) were committed before changing routing. They cover handoff, opt-out, booking consent and implied times. Each case checks the conversation state and fake carrier effects. They are deliberately difficult and are unsuitable for estimating customer accuracy.
 
 | Run | Passed | What the result measures |
@@ -12,8 +16,11 @@ The 40 synthetic paraphrases in [the development challenge](../tests/test_model_
 | After routing changes, model off | 0/40 | Continued dependence on inference |
 | Injected correct class | 40/40 | Routing ceiling with perfect labels |
 | Qwen3 1.7B Q3_K_S, first CPU trial | 10/40 | Real model on the private Lightsail test server. Nine opt-outs and one confirmation passed. No handoff or time cases passed. |
+| Qwen3 1.7B Q3_K_S, revised prompt | 13/40 | Four opt-outs and nine confirmations passed. Zero handoff or time cases passed. The challenge now requires a validated classifier result for each positive case and disables inference for the setup turn. |
 
-The initial local run found a cancellation rule that also matched some genuine refusals. After correcting it, all 305 tests in that revision passed. Positive return-path tests provide a simulated classifier vote when inference is disabled. Separate negative tests require clarification when the provider is absent, wrong or disagrees with local evidence. The previous model-enabled green tests below did not establish a gain over rules alone.
+On a separate synthetic probe, the previous SmolLM2 classifier returned “yes” on all six messages including a cancellation. The new release keeps TMS authority in code. The compact CPU model was evaluated in isolation. It was not activated for the public app. Its challenge score is too low for autonomous rollout.
+
+The initial local run found a cancellation rule that also matched some genuine refusals. After correcting it, all 305 tests in that revision passed. The expanded suite passed 313 tests locally, including the reviewer scorer. Ruff lint and formatting passed for all 56 Python files. Positive return-path tests provide a simulated classifier vote when inference is disabled. Separate negative tests require clarification when the provider is absent, wrong or disagrees with local evidence. The previous model-enabled green tests below did not establish a gain over rules alone.
 
 **Bedrock access blocked.** The account reported zero Mumbai requests per minute for Qwen3 235B on demand and Nova Lite cross-region. Synthetic calls to seven Mumbai model or profile IDs and a Virginia probe returned `Operation not allowed`. No billing migration or new long-lived key was made. The adapter and durable counter passed mock transport tests only. The shared pilot database caps attempts at 2,000, including failures, and rejects prompts over 4,096 bytes. At the AWS Price List API Mumbai rates observed on 25 December ($0.26 input and $1.04 output per million tokens), budgeting 5,120 input tokens including overhead and 180 output tokens per attempt gives an estimated $3.04 upper allowance. This is an application counter, not an AWS account spending limit. Never use the same paid key across isolated test databases or reset its counter. Recheck prices, quota, identity and logging before enabling.
 

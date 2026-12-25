@@ -2,6 +2,29 @@
 
 An NDR pilot for missed cash-on-delivery shipments. Customers can reschedule, correct an address, request a payment link or confirm a return. The delivery desk can intervene, review the shipment history and track verified outcomes. See the [evaluation evidence](docs/verification.md) and [walkthrough, incident role-play and rollout measures](docs/walkthrough.md).
 
+**[Live simulator](https://13.205.128.39/) · [Demo desk](https://13.205.128.39/ops) · [Service health](https://13.205.128.39/healthz)**
+
+The AWS Lightsail pilot runs in Mumbai on a single host with persistent Postgres and a private SmolLM2 intent service. It remains usable via local rules if that service times out. The evaluation base is `https://13.205.128.39`. Use synthetic data only. The simulator has a separate carrier and workspace. The evaluation API calls the configured TMS with the supplied conversation credential.
+
+```mermaid
+flowchart LR
+  N[Webhook hint or poll] --> V[Check TMS state]
+  V --> C[Customer web chat]
+  E[Eval API] --> C
+  C --> R{Local validation}
+  C -. masked vocabulary .-> M[Optional intent model]
+  M -. structured hint .-> R
+  R -->|Confirm exact recap| W[Durable write intent]
+  R -->|STOP| S[Suppress immediately]
+  S --> W
+  W --> T[TMS]
+  T -->|Unclear outcome| Q[Read shipment]
+  Q -->|Verified| D[Timeline and ops desk]
+  T -->|Verified success| D
+  Q -->|Conflict| D
+  D -->|Human takeover| C
+```
+
 ## Run the demo
 
 The Windows launcher uses Docker Compose, a private PostgreSQL 17 volume and a loopback-only API. It generates local application and database secrets on first launch and keeps them protected under the current Windows user in the ignored `.private/` directory. Keep those files with the deployment.
@@ -24,6 +47,12 @@ Open [the local simulator](http://127.0.0.1:8790/). The simulator uses isolated 
 
 The containers restart when the local Docker engine runs. They are unavailable when the computer or engine is off. To pause the local deployment without removing stored cases, run `docker stop dellivery-ndr-api-1 dellivery-ndr-db-1`. Run the launcher again to resume.
 
+## Live staff desk
+
+On the provisioning Windows account, run `.\scripts\open_desk.ps1` to open the [staff console](https://13.205.128.39/ops?live). The launcher places the locally protected login on the clipboard for 45 seconds. Paste into the console only on the verified HTTPS site. Disable clipboard history or sync before using this launcher. Use the demo desk for public judging.
+
+A claimed case lets an operator type a reply, send a reviewed template, propose a booking or return, or hand the chat back. The customer still has to approve the recap. Record only verified physical outcomes and actual costs in the live desk.
+
 ## API contract
 
 The Windows launcher enables eval hooks locally. A standalone deployment enables them only when `ENABLE_EVAL_HOOKS=true`. Treat the random conversation ID as a bearer capability. Restrict evaluation access to trusted testers, disable HTTP body and URL capture at the proxy, and use TLS off loopback. Never expose a TMS credential in a link, commit, error or log.
@@ -36,7 +65,7 @@ The Windows launcher enables eval hooks locally. A standalone deployment enables
 | `POST /api/ops/conversations/{id}/approve` | Requires `OPS_TOKEN` bearer auth. Approves a pending desk review following consent. |
 | `GET /ops` | Browser-scoped synthetic workspace. Open `/ops?live` for the staff desk with a configured token. |
 | `GET /api/desk`, `GET /api/desk/{id}` | Queue, metrics and protected conversation detail. Live calls require the staff token and a random 48-character lowercase hex `X-Desk-Session`. A demo workspace header always scopes access to that simulated workspace. |
-| `POST /api/desk/{id}/{operation}` | Operations include `takeover`, `release`, `messages` with an allowed template identifier and `outcome` with an independent final result. See [operations](docs/operations.md). |
+| `POST /api/desk/{id}/{operation}` | Operations include `takeover`, `release`, `messages` with text or a template, `propose`, `handback` and `outcome` with a final scan and optional cost. See [operations](docs/operations.md). |
 | `GET /chat` | Private customer view. The conversation capability is in the URL fragment. Staff can open the view from the live desk. No third-party chat delivery is configured. |
 | `POST /api/webhooks/ndr` | Optional authenticated notification receiver for the configured feed. Acknowledges after durable enqueue. This asynchronous endpoint is separate from the synchronous eval hooks. |
 | `GET /healthz` | Database connectivity and application health. |
@@ -45,8 +74,14 @@ The Windows launcher enables eval hooks locally. A standalone deployment enables
 
 - **Consent is shipment-scoped.** One canonical case per credential namespace and AWB absorbs repeated opens. The app serialises confirmations under a shipment lock. PostgreSQL advisory locks coordinate separate processes. A write row binds a revision to one persisted key and payload before sending. The key fingerprint assumes a stable sandbox key per tenant. Key rotation and recurring delivery episodes need an explicit tenant and episode mapping before broader use.
 - **Response loss is recoverable.** A complete first response proves success. A timeout, write 5xx or partial response requires a shipment read before considering another POST. A retry reuses the original key, then checks fresh state. Conflicts and exhausted retries go to ops. A recovery scan or the next turn resumes an interrupted dispatch under the same lock.
-- **Deterministic conversation.** Local parsers handle day, slot, language and consent. No LLM receives customer text. The app accepts English, Hindi, Hinglish and Tamil, with Romanised Hindi and Tamil templates. Free-form language outside the parser's vocabulary may need clarification. Slots follow IST, today through day +3, excluding Sunday.
+- **Deterministic conversation.** Local parsers handle day, slot, language and consent. The application uses rules and reviewed templates. An optional model receives a restricted vocabulary, allowed dates and a pending question. Its suggestions cannot authorise a change. Hindi and Tamil script replies await native-speaker review. Free-form language outside the parser's vocabulary may need clarification. Slots follow IST, today through day +3, excluding Sunday.
 - **One deployable application.** FastAPI serves the chat assets and the API. The contained interaction needs no separate frontend server. Synchronous request handlers wait through verified write completion. SQLite is available for single-process development. Use Postgres for persistent hosting.
+
+## Model and evaluation
+
+The base Compose configuration defaults to `LLM_PROVIDER=off`. The optional [model sidecar](compose.model.yaml) runs llama.cpp on the API container’s private loopback interface with no published model port. Put the [SmolLM2 135M Instruct Q4_K_M weights](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF) in `models/small.gguf` before enabling this profile. The tested file has SHA-256 `2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d`. Compose loads the additional file when installed as `compose.override.yaml`. For an approved endpoint, set `LLM_PROVIDER=openai-compatible` or `llama.cpp`, `LLM_BASE_URL` including the API version, `LLM_MODEL` and, when needed, `LLM_API_KEY`. Use HTTPS or a loopback model server. Run `uv run python -m scripts.benchmark` for instrumented adversarial tests. The provider validates strict JSON, retries once and falls back to rules. The model may help identify a handoff or clarify a partially specified slot. Local evidence and policy control the recap. STOP, PII screening, dates, addresses, consent and dispatch are enforced in code.
+
+The optional fresh evaluation reads 50 labelled cases in the development replay format from `.private/fresh.jsonl` with `uv run python -m scripts.evaluate fresh`. Keep these files private. The fresh and held-out scorers each create a one-use lock before scoring. The held-out run is complete. Do not run it again.
 
 ## Configure a hosted instance
 
@@ -93,10 +128,10 @@ The first command checks the deployed HTTP endpoint and independently reads TMS 
 
 For the full private development replay run `uv run pytest -s tests/test_replay.py`. For the local two-screen smoke test run `node scripts/check_ui.cjs` with jsdom 29 available on `NODE_PATH`. It exercises the running deployment with synthetic orders only.
 
-The offline scorer accepts `uv run python -m scripts.evaluate dev` or, only for a frozen release, `uv run python -m scripts.evaluate holdout`. Both use the same assertions and fake transport. Commit the application, tests and scorer first. The command checks the private manifest and input hash, reads only the chosen partition into conversations, records the Git revision and writes aggregate totals in the ignored private directory. It returns exit code 1 on a mismatch and 2 on an incomplete evaluation. Report policy exceptions separately. Never use the held-out score to adjust behaviour.
+Run `uv run python -m scripts.evaluate dev` for the repeatable development score. All partitions use the same assertions and fake transport. Commit the application, tests and scorer first. The command checks the private manifest and input hash, reads only the chosen partition into conversations, records the Git revision and writes aggregate totals in the ignored private directory. It returns exit code 1 on a mismatch and 2 on an incomplete evaluation. Report policy exceptions separately. Never use the held-out score to adjust behaviour.
 
 ## Scope
 
-The pilot uses a web inbox and polling in the browser. See [operating limits and production prerequisites](docs/operations.md). Chat links need an authorised distribution channel. The TMS sandbox supplies no verified final-delivery or spend feed. Leave the corresponding metrics unavailable until those inputs exist. A public always-on deployment is still pending.
+The pilot uses a web inbox and polling in the browser. See [operating limits and production prerequisites](docs/operations.md). Chat links need an authorised distribution channel. The TMS sandbox supplies no verified final-delivery or spend feed. Leave the corresponding metrics unavailable until those inputs exist. The public deployment uses the existing Dockerfile, loopback API, an HTTPS reverse proxy and automatic restart. The single host remains a point of failure. Review billing and retention after 31 January 2027.
 
 See [discovery](docs/discovery.md), [owner decisions](docs/review.md), [the target architecture](docs/architecture.md), [sandbox experiments](docs/sandbox.md) and [data analysis](docs/evidence.md).

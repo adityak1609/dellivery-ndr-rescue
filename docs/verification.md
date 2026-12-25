@@ -1,74 +1,37 @@
-# Evaluation evidence
+# Pilot verification
 
-**23 December 2026 · expanded pilot.** Use the [walkthrough](walkthrough.md) for the live sequence, the wrong-slot incident and the week-one pilot plan. The table maps each checklist item to reproducible evidence.
+**25 December 2026** · [Public simulator](https://13.205.128.39/) · [Ops demo](https://13.205.128.39/ops) · [Walkthrough](walkthrough.md)
 
-| Area and weight from the evaluation checklist | What to show | Limit of the evidence |
-|---|---|---|
-| Discovery and scoping · 10 | [Discovery](discovery.md), [SQL and sources](evidence.md), [trade-offs](review.md) | The pack contains failures only. It cannot establish RTO reduction. |
-| TMS integration · 15 | [Live 429 and stale replay](sandbox.md), `tests/test_intake.py`, `tests/test_writes.py` | Live GET of two pages, 50 records each. Authentication and delivery of real webhooks remain unverified. |
-| Agent · 20 | [Conversation policy](playbook.md), `tests/test_replay.py`, `tests/test_actions.py`, `scripts/evaluate.py` | Frozen held-out replay had 17 unresolved mismatches. Competition hidden conversations remain unscored. |
-| Write-back · 15 | `scripts/smoke.py`, `scripts/lost_response.py`, `scripts/smoke_actions.py` and the shipment timeline | These prove transport instructions. They cannot prove physical delivery, settlement or return. |
-| Ops console · 15 | [Desk](http://127.0.0.1:8790/ops), `tests/test_desk.py`, `scripts/check_ui.cjs` | Staff use reviewed replies. The pilot expects independent final scans and cost input. |
-| Safety · 10 | Silent STOP, encrypted messages and address bodies, masked events, fixed response templates, origin check | No external LLM is used. An authorised staff view can display private chat content. |
-| Engineering · 15 | [Runbook](../README.md), isolated databases, Docker health and restart, fault injection | Local Docker works while the machine is on. The signed-in browser host is unavailable for public hosting. |
-| Bonus · up to 30 | PIN validation is core by owner decision. Native-script input is supported. | Native-script replies and voice calls are deferred. No bonus points assumed. |
-
-## Executed checks
+## Release checks
 
 | Check | Observed result |
 |---|---|
-| Regression suites | 85 passed on SQLite and 85 on PostgreSQL 17. A SQLite lock during crash recovery was fixed by ending the local transaction before quota reservation. The five focused SQLite checks and full rerun passed. A separate PostgreSQL run of six affected checks also passed after the fix. |
-| Synthetic TMS integration | The Docker endpoint booked once despite repeated confirmation. An isolated client discarded a successful response and recovered the state without another POST. Address, prepaid, RTO and silent opt-out each produced one matching external event. |
-| Live feed shape | Two read-only pages returned 50 rows each. The first field check failed because bulk records omit status. The intake code now handles that shape with a separate eligibility check. A regression test covers missing status, explicit closure and suppression. |
-| Webhook and polling simulation | Duplicate hints, missing events, cursor restart, non-advancing pagination, quota reservation and customer-write priority passed with the fake transport. |
-| UI integration | A jsdom test against local Docker checked clean and lost bookings, silent STOP, blocked and accepted PINs, link and return, operator replies, paused automation, queue filters and simulated outcome metrics. Browser screenshots and mobile visual review are outstanding. |
-| Engineering and deployment | Ruff lint and format, JavaScript syntax, document links, static asset links and Git input exclusions passed. The local deployment returned healthy and the desk returned HTTP 200. The browser access host remained unavailable. |
+| Local regression suite | 227 passed. Ruff lint passed and 48 Python files met the formatter. SQLite with isolated test databases and a synthetic TMS. |
+| Safety | 92 checks passed for return consent, STOP, contact preferences, date changes, closed slots and expiry while waiting. The canary test checked the captured model request, timeline and logs. |
+| Real model | SmolLM2 135M Instruct Q4_K_M through local llama.cpp. All 35 adversarial cases passed three times. Each run had 71 application turns and 62 model calls with zero fallbacks. The p95 times were 1,055 ms, 956 ms and 873 ms. These are local application times with simulated transport, excluding public network latency. |
+| Slower model trial | The first Qwen trial passed the same 35 cases with 24 fallbacks in 62 calls and an 8,063 ms p95. The benchmark rejected this run. A model returned an incorrect slot and consent on a simple probe. The model cannot authorise a write. |
+| Hosted inference | Two public demo turns with the model enabled completed in 2.46 and 2.48 seconds with validated token usage. These two observations are not a latency percentile. The local benchmark above used a different machine. With only the model container stopped, the live demo logged two fallbacks and completed a verified booking. All three services returned to healthy state. |
+| Public HTTP and carrier | `scripts.smoke` and `scripts.smoke_actions` verified a booking, repeated consent, PIN check, corrected address, payment link pending, return and silent STOP against isolated sandbox shipments. A 500 on the independent pre-confirmation read recovered. |
+| Lost response | `scripts.lost_response` ran in-process using a real sandbox write. Discarding a successful response led to a state read and zero repeat POSTs. Simulated failures also covered 429, stale state, conflicts, failed changes and crash recovery. |
+| Public restart | After a full host reboot the same pending recap and conversation ID were available. Consent followed by a changed slot and fresh consent produced exactly two TMS events, including repeated yeses. |
+| Webhook | Registration returned 200. The sandbox created a synthetic NDR with 201. The authenticated desk reported the webhook as the source. The intake worker verifies carrier data before opening a case. |
+| Public UI | The jsdom interaction script passed against HTTPS for the simulator, takeover, typed reply, operator recap, customer confirmation, scan, cost and filters. Anonymous staff requests returned 403 and protected access returned 200. Hindi and Tamil script replies passed live simulator checks. Native-speaker review and visual browser review remain open. |
+| Continuity | Docker, PostgreSQL, nginx and cron recovered on boot. TLS renewal simulation passed. The database dump could be listed by pg_restore. A complete disaster recovery drill remains outstanding. |
 
-## Development replay
+## Evaluation boundaries
 
-**Source D · frozen 200 development rows.** The harness verifies the source hash, selects development rows before decoding, exercises HTTP hooks and examines fake TMS effects, fields and safe timeline entries. It does not compare generated prose word for word. No held-out row is used to tune or compute this result.
+The fixed data split uses 200 development cases and 100 held-out cases. Replay verifies HTTP behaviour and fake transport effects against a Monday IST clock. It does not score delivery completion or independently measure every sentence's quality. A wrong effect means an applied fake write with the wrong endpoint, an extra write, an incorrect booking date or slot, or mismatched address fields. Missing actions and reply mismatches can fail a case without any incorrect write.
 
-| Label | Count | Assertion |
-|---|---:|---|
-| Re-attempt | 64 | Correct date and slot with consent |
-| Corrected address | 36 | Exact house line, landmark, PIN and city. Reject malformed PIN before correction and check serviceability |
-| Prepaid | 20 | One switch and pending payment |
-| Return | 17 | Confirmed RTO instruction |
-| Silence | 14 | One reminder and desk handoff |
-| Abuse | 13 | Polite close with no write |
-| Off-topic | 11 | Redirect with no write |
-| Promise request | 11 | Decline, offer approved options and avoid writing |
-| STOP | 14 | One opt-out write and no later reply. All 14 labels request one acknowledgement, overridden by B17 and K25 as approved |
+| Partition | Label matches | Silent STOP policy overrides | Other mismatches | Wrong effects |
+|---|---:|---:|---:|---:|
+| Development, rules path, revision `d1baa00` | 186/200 | 14 | 0 | 0 |
+| Held-out first use, 23 December, revision `04f137f` | 82/100 | 1 | 17 | Unmeasured |
+| Held-out **second and final use**, rules path, revision `fe408cd` | 82/100 | 0 | 18 | 0 |
 
-The first eight groups cover **186 of 200** labelled behaviours. The remaining **14** are explicit policy differences. They are checked separately and excluded from the 186 matches.
+The development replay also passed with the Qwen provider enabled and fallback available. The 186 direct matches include 64 bookings, 36 addresses, 20 prepaid switches, 17 returns, 14 silent-customer cases, 13 polite closes, 11 redirects and 11 requests for unsupported promises. The 14 opt-out labels call for an acknowledgement. The agreed silent policy prevents that message.
 
-## Frozen held-out evaluation
+The final held-out command returned **exit code 1**. Only aggregate results were examined. No case-level diagnosis or tuning followed. The separate 50 unseen labelled conversations have not been supplied. Their first score, the 90% target and any further channel bonus remain pending. Keep this a supervised sandbox pilot.
 
-**Source H · private held-out partition, 23 December 2026.** The application and scorer were committed before the run at revision `04f137febb64e90729e3a61e341b7fe8b5c7798b`. The one aggregate run of `python -m scripts.evaluate holdout` used the same Monday clock, action assertions and simulated TMS as development. The run returned **exit code 1**.
+## Economics
 
-| Result | Cases out of 100 |
-|---|---:|
-| Matched the labelled action and behaviour checks | 82 |
-| Approved silent STOP in place of the requested acknowledgement | 1 |
-| Other assertion mismatches | 17 |
-
-**Release decision.** The pilot is suitable for a supervised demonstration. The held-out check failed. Keep broad autonomous rollout on hold. The scorer retained only totals. The 17 causes have not been diagnosed and no implementation changes were made using held-out results. Collect fresh, independently labelled development examples for further improvement and reserve a new unseen set for the next release. This is a conversation replay result. It does not estimate physical rescue, RTO reduction or hidden evaluation points.
-
-## Original rescheduling verification
-
-**23 December 2026 · first slice.** The local Docker Compose deployment used FastAPI and PostgreSQL 17. The external tests used disposable sandbox tenants and synthetic shipments. No client shipment was modified.
-
-| Check | Result | Evidence |
-|---|---|---|
-| Automated suite | Pass | 43 tests on SQLite and the same 43 on PostgreSQL. Includes 64 private development rescheduling conversations in one test. |
-| Clean HTTP flow through Docker | Pass | Independent TMS GET before consent showed no slot. After two confirmations the exact date and slot matched, with one scheduling event. The app accepted the complete first response. |
-| Actual TMS write with induced response loss | Pass | The isolated test transport discarded a successful POST response. The service read the shipment, found the expected state and made zero further POSTs. A transient 500 on the independent pre-consent read recovered on retry. |
-| Failure injection | Pass | Fake TMS covered 500, 429 with Retry-After, timeout after commit, malformed success, stale replay, conflicting state, restart and repeated consent. An IST midnight rollover during a quota wait prevented the now-expired booking. |
-| Synchronous eval and isolation | Pass | A blocked transport held the reply open. Two starts for the same key and AWB shared one case. Concurrent yes messages led to one write. Different keys remained isolated. |
-| Demo interaction | Pass | DOM tests against the running deployment exercised clean and lost-response bookings, repeated confirmation and silent STOP. No real carrier calls from the simulator. |
-| Deployment restart | Pass | A pending proposal survived API container restart. Confirmation and a repeated yes led to one simulated write, one reconciliation read and one booking. Both containers returned to healthy. |
-| Release checks | Pass | Ruff formatting and lint, JavaScript syntax, internal links, Git exclusions, non-root container and private input exclusions. |
-| Always-on hosted URL | Blocked | The signed-in browser connection was unavailable. The current deployment is loopback-only and needs Docker running on the host computer. |
-| Visual review and held-out score | Deferred at first slice | Browser screenshots were unavailable. Held-out examples stayed outside development. See the later frozen result above. |
-
-See the [runbook](../README.md) for reproduction commands. The live write check establishes TMS scheduling. It cannot establish final delivery, prevented RTO or cost per rescue.
+The demo records two final scans, one delivered and one returned. At an assumed ₹3 total cost per case, ₹6 spent across one successful delivery gives **₹6 per observed rescue**. This is synthetic, with no measured staff, model, hosting, channel or courier costs. The public server’s plan is US$12 per month before tax and overages. Allocate its actual invoice in rupees to the same cohort and include other measured expenses before comparing against the ₹10 finance threshold. Physical scans and actual spend are required to estimate real cost or RTO reduction.

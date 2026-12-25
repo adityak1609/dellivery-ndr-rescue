@@ -23,7 +23,7 @@ NDR webhook and polling → orchestrator → web chat → TMS write-back → ops
 - M5. Give ops a live filterable list, conversation view, human takeover and metrics for contacted, resolved, rescued percentage and time to resolve.
 - M6. Mask PII in LLM prompts and logs. Never promise refunds, discounts or free delivery. STOP opts out.
 - Then add an evaluation harness on the samples, ₹ cost per rescued shipment and per-brand configuration of tone, actions and languages.
-- Only after everything passes, consider Hindi and Tamil script replies and voice calls. PIN serviceability is core.
+- Hindi and Tamil script replies are included for native-speaker review. Voice or Telegram requires all gates to pass. PIN serviceability is core.
 
 ## Exact test hooks
 
@@ -53,6 +53,13 @@ Enable only with `ENABLE_EVAL_HOOKS=true`.
 - Inject 500s, 429s and lost responses with a fake TMS. Prove one write per intent.
 - Preserve the frozen 200 development / 100 held-out split. Never tune on held-out. Use the supplied gold labels. Draft labels for owner review only for unlabelled data.
 - Never weaken a test to pass it.
+
+## Current pilot
+
+- The public AWS pilot serves synthetic evaluation and demo traffic. Protect it through 31 January 2027 IST. Keep it independent of local tools, tokens, temporary tunnels and chat sessions.
+- Base configuration disables the model. A deployment override can enable local inference. When enabled, send only a closed vocabulary and structured context. Skip uncertain PII and address turns. Never use model output as consent. Desk proposals need fresh customer consent.
+- Preserve the signed-off test boundaries. The final held-out evaluation is complete. Do not decode, inspect, tune on or run that partition again. Score the 50 new labelled cases exactly once when supplied.
+- For release checks run `uv run pytest`, `uv run ruff check .` and `uv run ruff format --check .`. Check the HTML clients with `scripts/check_ui.cjs`. Use synthetic disposable tenants for smoke tests.
 
 ## Working agreement
 

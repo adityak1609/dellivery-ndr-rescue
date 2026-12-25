@@ -14,9 +14,9 @@ flowchart LR
     W <-->|masked intent only| L[Extractor]
 ```
 
-**Current build.** FastAPI serves static HTML, CSS and JavaScript for the phone chat, simulator and desk. The small number of views, same-origin credentials and single Docker deployment favour this over a second Next.js runtime. PostgreSQL stores consent, immutable actions, private conversations, feed work and structured events. Customer requests directly await transport completion. In-process background loops handle reminders, recovery and optional feed intake. Language extraction is local and deterministic. No model receives customer information. The browser refreshes the desk every four seconds. See the [runbook](operations.md) and [current implementation](../README.md).
+**Current build.** FastAPI serves static HTML, CSS and JavaScript for the phone chat, simulator and desk. The small number of views, same-origin credentials and single Docker deployment favour this over a second Next.js runtime. PostgreSQL stores consent, immutable actions, private conversations, feed work and structured events. Customer requests directly await transport completion. In-process background loops handle reminders, recovery and optional feed intake. Local code validates intent. A model can classify a restricted vocabulary and structured context. It has no access to the transport client or raw chat history. The browser refreshes the desk every four seconds. See the [runbook](operations.md) and [current implementation](../README.md).
 
-**Target design.** The diagram and sections below describe scaling beyond this deployment. A separate worker, optional structured model extraction, distinct recurring NDR episodes, a distributed job queue, named staff identity and server-sent events are design options. They are outside the current release. Source tags refer to the [evidence ledger](evidence.md).
+**Target design.** The diagram and sections below describe scaling beyond this deployment. A separate worker, distinct recurring NDR episodes, a distributed job queue, named staff identity and server-sent events are design options. They are outside the current release. Source tags refer to the [evidence ledger](evidence.md).
 
 ## Intake, language and ownership
 

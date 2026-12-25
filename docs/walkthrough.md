@@ -4,7 +4,7 @@
 
 “A booking can reach the courier even when our system never gets the reply. Watch the write counter when I make that happen.”
 
-1. Open the [simulator](http://127.0.0.1:8790/). Point out the brand, masked shipment, recorded reason, repeat-attempt flag and STOP option. This is a synthetic order.
+1. Open the [simulator](https://13.205.128.39/). Point out the brand, masked shipment, recorded reason, repeat-attempt flag and STOP option. This is a synthetic order.
 2. Pick an eligible weekday in IST. Change morning to evening before saying yes. The recap should change. The write count must stay at zero.
 3. Confirm with response loss on. The timeline should show consent, a saved write key, one POST, an uncertain result and a shipment check that finds the evening slot. Repeat “yes”. The count must stay at one.
 4. Show a clean booking on a fresh case. The first response already proves the result, so there is no extra read. Show STOP on another case. Messaging ends silently. The desk still owns the open failure.
@@ -18,14 +18,14 @@
 >
 > “If contact is permitted, the desk will apologise and confirm what the customer wants. We'll arrange a correction through dispatch, verify the result in the transport system and confirm it with the courier before we tell the customer it's fixed. I'll update you in 30 minutes with the scope, who owns each open case and our next check.”
 
-**If pressed on prevention.** Reusing one write key protects against a duplicated instruction. It cannot fix a misunderstood date. Compare the recap revision and consent with the current TMS date and slot. If these match but the run sheet differs, escalate the sync issue. If the recap itself was wrong, investigate the input and language with the desk under approved privacy controls. Preserve the masked timeline. Never ask for a full customer record in a shared channel. Add the failure as a regression test and review the affected cohort before resuming. Route holds and corrections require dispatch coordination. The sandbox exposes no tested undo.
+**If pressed on prevention.** Reusing one write key protects against a duplicated instruction. It cannot fix a misunderstood date. Compare the recap revision and consent with the current TMS date and slot. If these match but the run sheet differs, escalate the sync issue. If the recap itself was wrong, investigate the input and language with the desk under approved privacy controls. Preserve the masked timeline. Never ask for a full customer record in a shared channel. Add the failure as a regression test and review the affected cohort before resuming. Route holds and corrections require dispatch coordination. The sandbox accepted a second reschedule with a new key. A new recap and customer yes are mandatory. Escalate conflicts to dispatch.
 
 ## Defend the scope
 
 - **Start with scheduling.** Unreachable and deferred cases account for 1,027 of 2,000 client events. Of these, 521 are second failures. A repeat-attempt flag and brand approval option preserve coverage and make exceptions visible. [Client SQL N2–N3 and owner policy](review.md)
 - **Treat denial separately.** Of 266 refusals, 130 were recorded as unrecognised orders. Check recognition once. A yes to recognition cannot approve return. [Client SQL N7 and kick-off K13](review.md#reconciliation)
 - **Prefer a safe handoff to guessing.** The TMS keeps address corrections, pending links and opt-outs open. Keep them on the desk's list. The corrected address still needs its own serviceability check even when the PIN has six digits. [Sandbox observations](sandbox.md#probe-results)
-- **Put the safety boundary in code.** The pilot uses local extraction and reviewed templates. This avoids transmitting private turns to a model and keeps the actions testable. The trade-off is limited understanding of novel phrasing. Escalate uncertainty. Voice can wait until recovery and consent have passed end-to-end checks.
+- **Put the safety boundary in code.** A model can mistake a request for consent. In a local probe, a request for tomorrow evening produced a morning confirmation. The optional model only classifies masked input. Code checks supporting words, the exact pending question and calendar before proposing an action. It alone controls the TMS. If classification fails or takes too long, local rules remain available. The trade-off is limited understanding of novel phrasing. Escalate uncertainty. Voice can wait until recovery and consent have passed end-to-end checks.
 - **Spend requests on customers.** A full sandbox scan takes 40 pages before retries against 30 requests per key per minute. Use webhooks for speed and polling for gaps. A stale replay in the sandbox is why we read the shipment on retries. [Sandbox observations](sandbox.md)
 
 ## Week one of a rollout

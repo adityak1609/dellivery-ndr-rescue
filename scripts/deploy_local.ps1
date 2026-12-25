@@ -22,12 +22,13 @@ function Read-RescueLocalSecret([string]$Name) {
 }
 
 $previous = @{}
-foreach ($name in @('RESCUE_SECRET','RESCUE_DB_PASSWORD','RESCUE_PORT','ENABLE_EVAL_HOOKS')) {
+foreach ($name in @('RESCUE_SECRET','RESCUE_DB_PASSWORD','RESCUE_PORT','ENABLE_EVAL_HOOKS','OPS_TOKEN')) {
     $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
 try {
     $env:RESCUE_SECRET = Read-RescueLocalSecret application
     $env:RESCUE_DB_PASSWORD = Read-RescueLocalSecret database
+    if (-not $env:OPS_TOKEN) { $env:OPS_TOKEN = Read-RescueLocalSecret operator }
     $env:RESCUE_PORT = "$Port"
     $env:ENABLE_EVAL_HOOKS = 'true'
     docker compose up --detach --build --wait --wait-timeout 120

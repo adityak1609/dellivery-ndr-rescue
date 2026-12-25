@@ -6,7 +6,7 @@
 
 | Check | Observed result |
 |---|---|
-| Local regression suite | 227 passed. Ruff lint passed and 48 Python files met the formatter. SQLite with isolated test databases and a synthetic TMS. |
+| Local regression suite | 228 passed including the demo-seeding regression. Ruff lint passed and 48 Python files met the formatter. SQLite with isolated test databases and a synthetic TMS. |
 | Safety | 92 checks passed for return consent, STOP, contact preferences, date changes, closed slots and expiry while waiting. The canary test checked the captured model request, timeline and logs. |
 | Real model | SmolLM2 135M Instruct Q4_K_M through local llama.cpp. All 35 adversarial cases passed three times. Each run had 71 application turns and 62 model calls with zero fallbacks. The p95 times were 1,055 ms, 956 ms and 873 ms. These are local application times with simulated transport, excluding public network latency. |
 | Slower model trial | The first Qwen trial passed the same 35 cases with 24 fallbacks in 62 calls and an 8,063 ms p95. The benchmark rejected this run. A model returned an incorrect slot and consent on a simple probe. The model cannot authorise a write. |
@@ -15,7 +15,7 @@
 | Lost response | `scripts.lost_response` ran in-process using a real sandbox write. Discarding a successful response led to a state read and zero repeat POSTs. Simulated failures also covered 429, stale state, conflicts, failed changes and crash recovery. |
 | Public restart | After a full host reboot the same pending recap and conversation ID were available. Consent followed by a changed slot and fresh consent produced exactly two TMS events, including repeated yeses. |
 | Webhook | Registration returned 200. The sandbox created a synthetic NDR with 201. The authenticated desk reported the webhook as the source. The intake worker verifies carrier data before opening a case. |
-| Public UI | The jsdom interaction script passed against HTTPS for the simulator, takeover, typed reply, operator recap, customer confirmation, scan, cost and filters. Anonymous staff requests returned 403 and protected access returned 200. Hindi and Tamil script replies passed live simulator checks. Native-speaker review and visual browser review remain open. |
+| Public UI | The jsdom interaction script passed against HTTPS for the simulator, takeover, typed reply, operator recap, customer confirmation, scan, cost and filters. Anonymous staff requests returned 403 and protected access returned 200. Hindi and Tamil script replies passed live simulator checks. A later model-enabled UI pass timed out seeding the six examples. The seeding fix avoids five model calls for those fixed transcripts. The full public UI script passed after the fix. Interactive chats still use the configured provider. Native-speaker review and visual browser review remain open. |
 | Continuity | Docker, PostgreSQL, nginx and cron recovered on boot. TLS renewal simulation passed. The database dump could be listed by pg_restore. A complete disaster recovery drill remains outstanding. |
 
 ## Evaluation boundaries

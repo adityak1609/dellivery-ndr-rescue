@@ -10,7 +10,7 @@ SLOTS = ("morning", "afternoon", "evening")
 
 
 def clean(value: str) -> str:
-    text = unicodedata.normalize("NFKC", value).casefold()
+    text = unicodedata.normalize("NFKC", value).casefold().replace("’", "'")
     return " ".join(re.sub(r"[\u200b-\u200f\ufeff]", "", text).split()).strip(" \n.,!?।")
 
 
@@ -27,19 +27,106 @@ def match(pattern, text):
 
 
 def opt_out(text):
-    stripped = re.sub(r"\b(?:bus|metro|auto|tram|taxi|train|next)\s+stop\b", "", text)
-    stripped = stripped.replace("stop wasting my time", "")
-    return match(
-        r"stop(?:\s+(?:messaging|messages|contacting))?|unsubscribe|opt[ -]?out|"
-        r"(?:do not|don't|dont|never) (?:text|contact|message|call|msg)(?: me)?|"
-        r"(?:message|msg|messages|sms|call|sampark) (?:mat (?:karo|karna|bhejo)|band (?:karo|kar do))|"
-        r"band karo|rok do|bas karo|बंद कर(?:ें|ो| दो)|रोक(?:ो| दें| दो)|"
-        r"(?:संदेश|मैसेज|कॉल) (?:मत भेजो|न भेजें|मत करो|बंद)|"
-        r"நிறுத்து(?:ங்கள்|ங்க|வும்)?|செய்தி வேண்டாம்|அனுப்பாதீர்கள்|"
-        r"niruth(?:u|unga|ungal)|message venam|msg venam|message anuppathinga|"
-        r"mat bhej(?:o|na)|band kar do|मैसेज मत करना|செய்திகளை நிறுத்தவும்",
-        stripped,
+    """Recognise a stop command or withdrawal of messaging permission.
+
+    A bare command must stand alone. For longer requests require a messaging
+    object and distinguish temporary limits or a change of contact channel.
+    """
+    limited_contact = match(
+        r"before|after|until|till|between|during|today|tonight|tomorrow|for now|right now|"
+        r"at night|in the (?:morning|afternoon|evening)|weekends?|weekdays?|"
+        r"only|instead|rather|temporarily|unless|if|just call|call me|"
+        r"abhi|sirf|pehle|baad|tak|aaj|kal|अभी|सिर्फ|तक|बाद|மட்டும்|வரை",
+        text,
     )
+    clauses = re.split(r"\s*[,;.!?।\n]+\s*", text)
+    for clause in clauses:
+        command = re.sub(r"^(?:(?:please|pls|kindly|kripya|कृपया|தயவுசெய்து) )+", "", clause)
+        command = re.sub(r" (?:please|pls|now|thanks|thank you|ji)$", "", command)
+        if re.fullmatch(
+            r"stop|unsubscribe(?: me)?|opt[ -]?out|band kar(?:o| do)|rok do|bas karo|"
+            r"बंद कर(?:ें|ो| दो)|रोक(?:ो| दें| दो)|நிறுத்து(?:ங்கள்|ங்க|வும்)?|"
+            r"niruth(?:u|unga|ungal)|அனுப்பாதீர்கள்",
+            command,
+        ):
+            return True
+        if limited_contact or match(
+            r"(?:don't|dont|do not|never) (?:stop|unsubscribe|remove|opt out)",
+            command,
+        ):
+            continue
+        if match(
+            r"leave me alone|remove my (?:number|phone number|contact)|"
+            r"unsubscribe me|opt me out|stop (?:all |sending (?:me )?)?"
+            r"(?:messaging|texting|contacting|messages?|texts?|sms|notifications?)|"
+            r"(?:do not|don't|dont|never) (?:text|contact|message|msg|send (?:me )?(?:any )?(?:messages?|texts?|sms))|"
+            r"no more (?:messages|texts|sms)|"
+            r"(?:message|msg|messages|sms|sampark) (?:mat (?:karo|karna|bhejo|bhejna)|band (?:karo|kar do))|"
+            r"(?:संदेश|मैसेज) (?:मत भेजो|न भेजें|मत करो|मत करना|बंद)|"
+            r"செய்தி வேண்டாம்|செய்திகளை நிறுத்தவும்|செய்தி அனுப்பாதீர்கள்|"
+            r"message venam|msg venam|message anuppathinga",
+            command,
+        ):
+            return True
+    return False
+
+
+def order_decision(text):
+    """Separate keeping an order, denying recognition and explicitly declining delivery."""
+    # Negation attaches to the action. "Don't want to cancel" protects the order.
+    protects_order = match(
+        r"(?:not|never|didn't|didnt|don't|dont|won't|no|stop) "
+        r"(?:(?:want to|want a|please|the|to) )?(?:refus\w*|declin\w*|cancel\w*|return\w*|reject\w*)|"
+        r"(?:not|don't|dont|never) want .{1,40} (?:cancelled|canceled|returned|sent back|rejected)|"
+        r"(?:cancel|return|wapas|mana|रद्द|वापस|मना) (?:mat|nahi+n?|नहीं|मत)|"
+        r"(?:mat|nahi+n?|मत|नहीं) (?:cancel|return|wapas|रद्द|वापस)|"
+        r"(?:ரத்து|திருப்பி)(?: செய்ய| அனுப்ப)? வேண்டாம்",
+        text,
+    )
+    wants_delivery = match(
+        r"(?:please |re-?)?deliver|redelivery|reschedule|reattempt|"
+        r"(?:send|bring|keep|receive|accept|collect) (?:it|this|my|the|me)|"
+        r"(?:i |we )?(?:still )?(?:want|need|would like) (?:my |the |this )?"
+        r"(?:parcel|package|order|delivery|it|this|to receive|to keep)|"
+        r"(?:mujhe|parcel|order|delivery|yeh?|मुझे|पार्सल|ऑर्डर) (?:bhi |abhi |भी )?"
+        r"(?:chahiye|chaahiye|चाहिए)|bhej do|le lunga|भेज दो|"
+        r"(?:பார்சல்|ஆர்டர்|எனக்கு) வேண்டும்|கொண்டு வாருங்கள்",
+        text,
+    )
+    # "I don't want it" is a decline. Check the remaining clauses for a
+    # contradictory request before treating it as such.
+    negative_want = r"(?:don't|dont|do not|no longer) want (?:the |my |this )?(?:it|order|parcel|package|delivery|this)"
+    if protects_order:
+        return "keep"
+    if match(negative_want, text):
+        remaining = re.sub(negative_want, " ", text)
+        if not match(r"deliver|receive|keep|send|want|chahiye|चाहिए|வேண்டும்", remaining):
+            return "decline"
+    if wants_delivery:
+        return "keep"
+    if match(r"cancel|return|refuse|decline|reject|wapas|रद्द|वापस|ரத்து|திருப்பி", text):
+        if match(
+            r"if|whether|why|how|can i|could i|may i|maybe|policy|status|later|agar|kya|क्या", text
+        ):
+            return "unclear"
+        if match(
+            r"^(?:please |kindly )?(?:cancel|return|reject|refuse|decline)$|"
+            r"(?:cancel|return|reject|refuse|decline) (?:my|the|this|that|it|order|parcel|delivery|please|now|karo|kar do)|"
+            r"(?:please|want to|want a|i) (?:cancel|return|reject|refuse|decline)|"
+            r"send (?:it|this|the order) back|wapas (?:le|bhej)|रद्द (?:करो|करें|कीजिए)|"
+            r"वापस (?:ले|भेज)|ரத்து செய்யுங்கள்|திருப்பி அனுப்புங்கள்",
+            text,
+        ):
+            return "decline"
+        return "unclear"
+    if match(r"nahi+n? chahiye|नहीं चाहिए|வேண்டாம்|send it back", text):
+        return "decline"
+    if match(
+        r"not ordered|never ordered|did(?:n't| not) order|didnt order|order (?:hi )?nahi kiya|ऑर्डर नहीं किया|ஆர்டர் செய்யவில்லை",
+        text,
+    ):
+        return "unrecognised"
+    return None
 
 
 def confirmed(text):
@@ -305,10 +392,10 @@ COPY = {
         "Link anuppappattadhu. Panam innum varavillai.",
     ),
     "confirm_return": (
-        "Should I mark this order for return? Reply yes to confirm.",
-        "Kya yeh order vaapas bhejna hai? Pushti ke liye haan likhein.",
-        "Order return ke liye mark karein? Haan likhein.",
-        "Indha orderai thiruppi anuppalaama? Aam ena badhil anuppavum.",
+        "This will cancel delivery and return the order to the seller. Reply yes to confirm.",
+        "Delivery radd ho jaayegi aur order vikreta ko vaapas jaayega. Pushti ke liye haan likhein.",
+        "Delivery cancel ho jaayegi aur order seller ko return hoga. Confirm karne ke liye haan likhein.",
+        "Delivery raththu aagum. Order virpanaiyaalarukku thiruppi anuppappadum. Urudhi seiyya aam ena badhil anuppavum.",
     ),
     "returned": (
         "The return request has been recorded. Thank you for letting us know.",

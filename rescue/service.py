@@ -392,6 +392,12 @@ class Rescue:
             if case.suppressed:
                 return messages()
             ctx = self.context(session, case)
+            asked_about_order = case.phase == "recognise" or (
+                case.phase == "collect"
+                and case.reason in {"CUSTOMER_REFUSED", "unrecognised"}
+                and case.reminder_pending
+                and ctx.reminded is None
+            )
             case.reminder_pending = False
             if lang.opt_out(text):
                 case.suppressed, case.reminder_pending = True, False
@@ -474,43 +480,35 @@ class Rescue:
             selection = lang.choice(text, today)
             if (selection.day or selection.slot) and "reattempt" not in policy.actions:
                 return self._restricted(session, case)
-            no = lang.match(r"no|nope|nahi|नहीं|இல்லை", text)
+            bare_no = text in {"no", "nope", "nahi", "नहीं", "இல்லை"}
             has_time = selection.day or selection.slot or selection.invalid
-            denied = lang.match(
-                r"not ordered|never ordered|did(?:n't| not) order|didnt order|order (?:hi )?nahi kiya|ऑर्डर नहीं किया|ஆர்டர் செய்யவில்லை",
-                text,
-            )
-            wants_return = lang.match(
-                r"don['’]?t want|do not want|refuse|cancel|return|nahi chahiye|wapas|नहीं चाहिए|रद्द|वापस|வேண்டாம்|திருப்பி|ரத்து",
-                text,
-            )
+            decision = lang.order_decision(text)
+            denied = decision == "unrecognised"
+            wants_return = decision == "decline"
             wants_link = lang.match(
                 r"upi|prepaid|online|payment link|pay now|लिंक|ऑनलाइन|ஆன்லைன்|இணைப்பு|link bhej", text
             )
-            if lang.match(
-                r"(?:don't|dont|do not|never|no) (?:return|cancel|reschedule|book|send|pay)|(?:cancel|return) mat|no prepaid|no payment link",
-                text,
-            ) or (sum(map(bool, (wants_return or denied, wants_link, has_time))) > 1):
+            # A detour from the return recap invalidates it. A later "yes"
+            # must never be interpreted as consent to an older question.
+            if case.phase == "confirm" and ctx.proposed == "rto" and not lang.confirmed(text):
+                ctx.proposed, case.phase = "reattempt", "collect"
+                record(session, case, "proposal_cleared")
+            if (
+                decision == "unclear"
+                or (decision == "keep" and not has_time and not wants_link)
+                or lang.match(
+                    r"(?:don't|dont|do not|never|no) (?:reschedule|book|send|pay)|no prepaid|(?:no|not|don't want|do not want) (?:a )?payment link",
+                    text,
+                )
+                or (sum(map(bool, (wants_return or denied, wants_link, has_time))) > 1)
+            ):
                 ctx.proposed = "reattempt"
                 case.day, case.slot, case.phase = None, None, "collect"
                 return self._finish(session, case, "ask")
             if (
                 wants_return
                 or (denied and (case.reason == "unrecognised" or case.phase == "recognise"))
-                or (
-                    no
-                    and not has_time
-                    and not wants_link
-                    and (
-                        case.phase == "recognise"
-                        or (
-                            case.phase == "collect"
-                            and case.reason in {"CUSTOMER_REFUSED", "unrecognised"}
-                            and not case.day
-                            and not case.slot
-                        )
-                    )
-                )
+                or (bare_no and asked_about_order)
             ):
                 return self._propose(session, case, ctx, "rto")
             if denied:
@@ -540,7 +538,7 @@ class Rescue:
                 )
             if (
                 not has_time
-                and text not in {"no", "nope", "nahi", "नहीं", "இல்லை"}
+                and not bare_no
                 and (
                     details.is_address(text)
                     or ctx.proposed == "address"
@@ -551,7 +549,7 @@ class Rescue:
                 )
             ):
                 return self._address(session, case, ctx, raw)
-            if selection.invalid or no and not (selection.day or selection.slot):
+            if selection.invalid or lang.match(r"no|nope|nahi|नहीं|இல்லை", text) and not has_time:
                 ctx.proposed = "reattempt"
                 case.day, case.slot, case.phase = None, None, "collect"
                 record(session, case, "proposal_cleared")

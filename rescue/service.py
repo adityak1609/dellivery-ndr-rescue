@@ -192,16 +192,21 @@ class Rescue:
             session.commit()
             return {"conversation_id": case.id, **output}
 
+    def _expired_slot(self, session, case):
+        case.phase, case.day, case.slot = "collect", None, None
+        record(session, case, "slot_unavailable", revision=case.revision)
+        return self._finish(session, case, "invalid")
+
     def _finish(self, session, case, key=None):
         if case.suppressed:
             key = None
-        if key in {"confirm", "review", "slot"} and not self.gateway.can_book(
-            case.day, case.slot or lang.SLOTS[-1]
-        ):
-            # Also covers partial answers, repeated questions and language changes.
-            case.phase, case.day, case.slot = "collect", None, None
-            record(session, case, "slot_unavailable", revision=case.revision)
-            key = "invalid"
+        slots = lang.SLOTS
+        if key == "slot":
+            slots = tuple(s for s in lang.SLOTS if self.gateway.can_book(case.day, s))
+            if not slots:
+                return self._expired_slot(session, case)
+        if key in {"confirm", "review"} and not self.gateway.can_book(case.day, case.slot):
+            return self._expired_slot(session, case)
         text = None
         if key:
             address = ""
@@ -211,7 +216,9 @@ class Rescue:
             days = (
                 self.gateway.available_days(case.slot) if key in {"invalid", "day", "ask"} else None
             )
-            text = lang.reply(case, key, self.gateway.today(), address, available_days=days)
+            text = lang.reply(
+                case, key, self.gateway.today(), address, available_days=days, slots=slots
+            )
             self._chat(session, case, "agent", text)
             record(session, case, "reply", template=key, language=case.language)
         session.commit()
@@ -302,9 +309,7 @@ class Rescue:
                 payload = {"sealed": self.context(session, case).address.decode()}
             elif kind == "reattempt":
                 if not self.gateway.can_book(case.day, case.slot):
-                    case.phase, case.day, case.slot = "collect", None, None
-                    record(session, case, "slot_unavailable", revision=case.revision)
-                    return self._finish(session, case, "invalid")
+                    return self._expired_slot(session, case)
                 payload = {
                     "date": case.day,
                     "slot": case.slot,
@@ -563,7 +568,9 @@ class Rescue:
                 )
             ):
                 return self._address(session, case, ctx, raw)
-            if selection.invalid or lang.match(r"no|nope|nahi|नहीं|இல்லை", text) and not has_time:
+            if selection.invalid or (
+                not has_time and lang.match(lang.NEGATED_TIME + r"|nope", text)
+            ):
                 ctx.proposed = "reattempt"
                 case.day, case.slot, case.phase = None, None, "collect"
                 record(session, case, "proposal_cleared")
@@ -598,9 +605,7 @@ class Rescue:
                 record(session, case, "partial_slot", date=case.day, slot=case.slot)
                 return self._finish(session, case, "slot" if case.day else "day")
             if not self.gateway.can_book(case.day, case.slot):
-                case.phase, case.day, case.slot = "collect", None, None
-                record(session, case, "slot_unavailable", revision=case.revision)
-                return self._finish(session, case, "invalid")
+                return self._expired_slot(session, case)
             case.phase = "confirm"
             record(session, case, "proposed", date=case.day, slot=case.slot, revision=case.revision)
             return self._finish(session, case, "confirm")

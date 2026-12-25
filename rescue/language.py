@@ -51,7 +51,8 @@ def opt_out(text):
         ):
             return True
         if limited_contact or match(
-            r"(?:don't|dont|do not|never) (?:stop|unsubscribe|remove|opt out)",
+            r"(?:don't|dont|do not|never) (?:stop|unsubscribe|remove|opt out)|"
+            r"why|what|when|how|did you|have you|would happen|क्या|क्यों|ஏன்",
             command,
         ):
             continue
@@ -76,50 +77,52 @@ def order_decision(text):
     # Negation attaches to the action. "Don't want to cancel" protects the order.
     protects_order = match(
         r"(?:not|never|didn't|didnt|don't|dont|won't|no|stop) "
-        r"(?:(?:want to|want a|please|the|to) )?(?:refus\w*|declin\w*|cancel\w*|return\w*|reject\w*)|"
+        r"(?:(?:want to|want a|please|the|to|(?:ask\w*|tell|told) (?:you )?to) )?"
+        r"(?:refus\w*|declin\w*|cancel\w*|return\w*|reject\w*)|"
+        r"(?:cancel|stop|reverse|undo) (?:my |this |the )?(?:return|cancellation|rto)|"
         r"(?:not|don't|dont|never) want .{1,40} (?:cancelled|canceled|returned|sent back|rejected)|"
         r"(?:cancel|return|wapas|mana|रद्द|वापस|मना) (?:mat|nahi+n?|नहीं|मत)|"
         r"(?:mat|nahi+n?|मत|नहीं) (?:cancel|return|wapas|रद्द|वापस)|"
         r"(?:ரத்து|திருப்பி)(?: செய்ய| அனுப்ப)? வேண்டாம்",
         text,
     )
-    wants_delivery = match(
+    if protects_order:
+        return "keep"
+    # Only count a negative wish when the whole object is the shipment.
+    # For example, rejecting a delay says nothing about wanting the order.
+    decline = (
+        r"(?:don't|dont|do not|no longer) want (?:the |my |this )?"
+        r"(?:it|order|parcel|package|delivery|this)(?: anymore| any more| now)?(?=$|[,;.!?।])|"
+        r"send (?:it|this|the order) back"
+    )
+    remaining, declines = re.subn(r"\b(?:" + decline + r")\b", " ", text)
+    if match(
         r"(?:please |re-?)?deliver|redelivery|reschedule|reattempt|"
         r"(?:send|bring|keep|receive|accept|collect) (?:it|this|my|the|me)|"
-        r"(?:i |we )?(?:still )?(?:want|need|would like) (?:my |the |this )?"
+        r"(?:i |we )?(?:still )?(?:want|need|would like) (?:my |the |this |that )?"
         r"(?:parcel|package|order|delivery|it|this|to receive|to keep)|"
         r"(?:mujhe|parcel|order|delivery|yeh?|मुझे|पार्सल|ऑर्डर) (?:bhi |abhi |भी )?"
         r"(?:chahiye|chaahiye|चाहिए)|bhej do|le lunga|भेज दो|"
         r"(?:பார்சல்|ஆர்டர்|எனக்கு) வேண்டும்|கொண்டு வாருங்கள்",
-        text,
-    )
-    # "I don't want it" is a decline. Check the remaining clauses for a
-    # contradictory request before treating it as such.
-    negative_want = r"(?:don't|dont|do not|no longer) want (?:the |my |this )?(?:it|order|parcel|package|delivery|this)"
-    if protects_order:
+        remaining,
+    ):
         return "keep"
-    if match(negative_want, text):
-        remaining = re.sub(negative_want, " ", text)
-        if not match(r"deliver|receive|keep|send|want|chahiye|चाहिए|வேண்டும்", remaining):
-            return "decline"
-    if wants_delivery:
-        return "keep"
-    if match(r"cancel|return|refuse|decline|reject|wapas|रद्द|वापस|ரத்து|திருப்பி", text):
+    if declines or match(r"cancel|return|refuse|decline|reject|wapas|रद्द|वापस|ரத்து|திருப்பி", text):
         if match(
             r"if|whether|why|how|can i|could i|may i|maybe|policy|status|later|agar|kya|क्या", text
         ):
             return "unclear"
-        if match(
+        if declines or match(
             r"^(?:please |kindly )?(?:cancel|return|reject|refuse|decline)$|"
             r"(?:cancel|return|reject|refuse|decline) (?:my|the|this|that|it|order|parcel|delivery|please|now|karo|kar do)|"
             r"(?:please|want to|want a|i) (?:cancel|return|reject|refuse|decline)|"
-            r"send (?:it|this|the order) back|wapas (?:le|bhej)|रद्द (?:करो|करें|कीजिए)|"
+            r"wapas (?:le|bhej)|रद्द (?:करो|करें|कीजिए)|"
             r"वापस (?:ले|भेज)|ரத்து செய்யுங்கள்|திருப்பி அனுப்புங்கள்",
             text,
         ):
             return "decline"
         return "unclear"
-    if match(r"nahi+n? chahiye|नहीं चाहिए|வேண்டாம்|send it back", text):
+    if match(r"nahi+n? chahiye|नहीं चाहिए|வேண்டாம்", text):
         return "decline"
     if match(
         r"not ordered|never ordered|did(?:n't| not) order|didnt order|order (?:hi )?nahi kiya|ऑर्डर नहीं किया|ஆர்டர் செய்யவில்லை",
@@ -361,6 +364,12 @@ COPY = {
         "Subah, dopahar ya shaam?",
         "Kaalai, madhiyam alladhu maalai?",
     ),
+    "open_slots": (
+        "Which available slot works for you? {slots}",
+        "Kaunsa samay theek rahega? {slots}",
+        "Kaunsa slot theek hai? {slots}",
+        "Endha neram vasadhi? {slots}",
+    ),
     "invalid": (
         "Please choose one available day and slot. No Sunday deliveries.",
         "Kripya ek din aur samay chunein. Ravivaar ko seva band hai.",
@@ -527,9 +536,11 @@ def brand_handoff(reason, actions):
     return not required.get(reason, {"reattempt"}).intersection(actions)
 
 
-def reply(case, key, today, address="", *, available_days=None):
+def reply(case, key, today, address="", *, available_days=None, slots=SLOTS):
     idx = LANG.index(case.language) if case.language in LANG else 0
     when = f"{case.day} · {SLOT_NAMES[case.slot][idx]} IST" if case.day and case.slot else ""
+    if key == "slot" and len(slots) < len(SLOTS):
+        return COPY["open_slots"][idx].format(slots=" / ".join(SLOT_NAMES[s][idx] for s in slots))
     msg = COPY[key][idx].format(when=when, address=address)
     if key in {"invalid", "day", "ask"}:
         days = options(today) if available_days is None else available_days

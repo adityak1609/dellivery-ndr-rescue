@@ -415,7 +415,7 @@ class Rescue:
         record(session, case, "address_review", outcome=key)
         return self._finish(session, case, key)
 
-    def turn(self, cid, raw, *, demo=False, desk=False):
+    def turn(self, cid, raw, *, demo=False, desk=False, scripted_example=False):
         ref = self.store.find_ref(cid, demo)
         if not ref:
             raise Missing()
@@ -564,9 +564,15 @@ class Rescue:
                 )
                 return self._finish(session, case, key)
             hint = None
-            if self.extractor and (
-                data := intent.context(
-                    text, case, ctx.proposed, today, self.gateway.available_days()
+            # Seeding six fixed demo transcripts is independent of inference.
+            # Never toggle the shared provider while interactive requests run.
+            if (
+                self.extractor
+                and not (demo and scripted_example)
+                and (
+                    data := intent.context(
+                        text, case, ctx.proposed, today, self.gateway.available_days()
+                    )
                 )
             ):
                 hint, tokens_in, tokens_out = self.extractor.extract(data)

@@ -294,7 +294,7 @@ class Desk:
                 attempt=1 if language == "en" else 2,
             )["conversation_id"]
             for turn in turns:
-                self.flow.turn(cid, turn, demo=True)
+                self.flow.turn(cid, turn, demo=True, scripted_example=True)
             if final:
                 self.outcome(cid, access, final, 300)
         return {"ok": True}

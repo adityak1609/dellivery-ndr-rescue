@@ -131,3 +131,14 @@ def test_model_fills_a_partial_request_without_consent(tms):
     tms.turn("tomorrow at dusk")
     assert tms.timeline()["phase"] == "confirm" and tms.timeline()["slot"] == "evening"
     assert not tms.writes
+
+
+def test_demo_seed_has_no_model_dependency(tms):
+    seen = fake(tms)
+    headers = {"X-Demo-Workspace": "e" * 48, "X-Desk-Session": "f" * 48}
+    assert tms.client.post("/api/demo/examples", headers=headers).status_code == 200
+    assert len(seen) == 0
+    assert tms.client.get("/api/desk", headers=headers).json()["metrics"]["contacted"] == 6
+    tms.start()
+    tms.turn("tomorrow morning")
+    assert len(seen) == 1

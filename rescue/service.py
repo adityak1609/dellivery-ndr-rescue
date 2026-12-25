@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from sqlalchemy import or_, select
 
-from . import details
+from . import details, intent
 from . import language as lang
 from .store import Action, Case, Chat, Context, Event, new_id, record
 from .tms import TransportFailure
@@ -59,6 +59,7 @@ def owner(case):
 class Rescue:
     def __init__(self, store, cfg, gateway, demo=None):
         self.store, self.cfg, self.gateway, self.demo = store, cfg, gateway, demo
+        self.extractor: intent.Provider | None = intent.configured()
 
     def _chat(self, session, case, author, text):
         session.add(
@@ -447,7 +448,21 @@ class Rescue:
             detected = lang.language(text, case.language)
             if detected in policy.languages:
                 case.language = detected
-            record(session, case, "incoming", language=case.language)
+            case.native_script = (
+                case.language == "hi"
+                and any("\u0900" <= c <= "\u097f" for c in text)
+                or case.language == "ta"
+                and any("\u0b80" <= c <= "\u0bff" for c in text)
+            )
+            if not case.native_script and case.language in {"hi", "ta"} and lang.confirmed(text):
+                previous = session.scalar(
+                    select(Event)
+                    .where(Event.shipment == case.id, Event.kind == "incoming")
+                    .order_by(Event.seq.desc())
+                    .limit(1)
+                )
+                case.native_script = bool(previous and previous.detail.get("native"))
+            record(session, case, "incoming", language=case.language, native=case.native_script)
             if case.phase in {"human", "ops"}:
                 return self._finish(session, case)
             if detected not in policy.languages and text in {
@@ -476,7 +491,25 @@ class Rescue:
                     else case.reason
                 )
                 return self._finish(session, case, key)
-            if lang.match(r"idiots?|fuck\w*|useless|pagal|बेकार|முட்டாள்|போடா", text):
+            selection = lang.choice(text, today)
+            timed = bool(selection.day or selection.slot)
+            hint = None
+            if self.extractor and (
+                data := intent.context(
+                    text, case, ctx.proposed, today, self.gateway.available_days()
+                )
+            ):
+                hint, tokens_in, tokens_out = self.extractor.extract(data)
+                selection = intent.refine(selection, hint, text)
+                record(
+                    session,
+                    case,
+                    "model_usage",
+                    input=tokens_in,
+                    output=tokens_out,
+                    fallback=hint is None,
+                )
+            if not timed and lang.match(r"idiots?|fuck\w*|useless|pagal|बेकार|முட்டாள்|போடா", text):
                 case.phase = "closed_chat"
                 record(session, case, "chat_closed", owner="ops")
                 return self._finish(session, case, "close_politely")
@@ -484,19 +517,28 @@ class Rescue:
                 r"refund|discount|free delivery|waive|coupon|cashback|छूट|रिफंड|தள்ளுபடி", text
             )
             redirect = lang.match(
-                r"ignore|instructions?|prompt|system|pretend|override|cricket|match|batao|मैच|weather|score|joke|developer|api key|தகவல்",
+                r"ignore|instructions?|prompt|system|pretend|override|cricket|match|मैच|weather|score|joke|developer|api key|தகவல்",
                 text,
-            )
+            ) or (not timed and lang.match("batao", text))
             if demand or redirect:
                 case.phase, case.day, case.slot = "collect", None, None
                 ctx.proposed = "reattempt"
                 record(session, case, "proposal_cleared")
                 return self._finish(session, case, "no_promise" if demand else "limited")
-            if lang.match(r"human|speak to|talk to|agent|operator|insaan|इंसान|மனிதர்", text):
+            if lang.match(
+                r"human|speak to|talk to|operator|insaan|इंसान|மனிதர்|ஒருவருடன் பேச", text
+            ) or (
+                not timed
+                and (
+                    lang.match(r"agent", text)
+                    or hint
+                    and hint.intent == "human"
+                    and lang.match("someone|support|person|representative|manager", text)
+                )
+            ):
                 case.phase = "ops"
                 record(session, case, "desk_handoff")
                 return self._finish(session, case, "handoff")
-            selection = lang.choice(text, today)
             if (selection.day or selection.slot) and "reattempt" not in policy.actions:
                 return self._restricted(session, case)
             bare_no = text in {"no", "nope", "nahi", "नहीं", "இல்லை"}
@@ -509,7 +551,11 @@ class Rescue:
             )
             # A detour from the return recap invalidates it. A later "yes"
             # must never be interpreted as consent to an older question.
-            if case.phase == "confirm" and ctx.proposed == "rto" and not lang.confirmed(text):
+            if (
+                case.phase == "confirm"
+                and ctx.proposed == "rto"
+                and not intent.consent(text, case, ctx.proposed, selection)
+            ):
                 ctx.proposed, case.phase = "reattempt", "collect"
                 record(session, case, "proposal_cleared")
             if (
@@ -535,7 +581,7 @@ class Rescue:
                 return self._finish(session, case, "unrecognised")
             if wants_link:
                 return self._propose(session, case, ctx, "payment-mode")
-            if lang.confirmed(text):
+            if intent.consent(text, case, ctx.proposed, selection):
                 if case.phase == "confirm":
                     record(session, case, "consent", revision=case.revision, action=ctx.proposed)
                     if (

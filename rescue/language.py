@@ -5,6 +5,8 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from . import native
+
 LANG = ("en", "hi", "hinglish", "ta")
 SLOTS = ("morning", "afternoon", "evening")
 
@@ -140,8 +142,8 @@ def confirmed(text):
             r"(?:yes|y|yeah|yep|ok(?:ay)?|sure|correct|confirm(?:ed)?|please confirm|book it|"
             r"haan+|han+|ha+n?|ji haan|theek hai|sahi hai|हाँ|हां|जी|सही है|ठीक है|"
             r"ஆம்|ஆமாம்|சரி|seri|aam(?:a+m?)?|sari)"
-            r"(?: (?:please|correct|confirm|book it|do it|go ahead|that's right|ji|sahi hai|"
-            r"theek hai|kar do|सही है|ठीक है|कर दो|சரி|seri|sari))?",
+            r"(?: (?:please|correct|confirm|(?:please )?book it|do it|go ahead|that's right|that works|ji|sahi hai|"
+            r"theek hai|kar (?:do|dijiye|dijie)|सही है|ठीक है|कर (?:दो|दीजिए)|சரி|seri|sari))?",
             " ".join(words.split()),
         )
     )
@@ -263,7 +265,7 @@ def _extract_time(text: str, today: date) -> Choice:
             (
                 r"morning|subah|subha|savere|सुबह|सवेरे|காலை|kaalai|kalai",
                 r"afternoon|noon|dopahar|dopaher|dopehar|dupehar|दोपहर|மதியம்|madhiyam|mathiyam",
-                r"evening|shaam|sham|शाम|மாலை|maalai|malai",
+                r"evening|shaam|sham|शाम|மாலை|maalai|malai|saaya?ngaa?lam|after (?:5|6|7)(?::00)? ?pm",
             ),
         )
         if match(p, text)
@@ -538,10 +540,21 @@ def brand_handoff(reason, actions):
 
 def reply(case, key, today, address="", *, available_days=None, slots=SLOTS):
     idx = LANG.index(case.language) if case.language in LANG else 0
-    when = f"{case.day} · {SLOT_NAMES[case.slot][idx]} IST" if case.day and case.slot else ""
+    names = tuple(SLOT_NAMES[s][idx] for s in SLOTS)
+    use_native = getattr(case, "native_script", False) and case.language in native.SLOTS
+    if use_native:
+        names = native.SLOTS[case.language]
+    when = f"{case.day} · {names[SLOTS.index(case.slot)]} IST" if case.day and case.slot else ""
     if key == "slot" and len(slots) < len(SLOTS):
-        return COPY["open_slots"][idx].format(slots=" / ".join(SLOT_NAMES[s][idx] for s in slots))
-    msg = COPY[key][idx].format(when=when, address=address)
+        key = "open_slots"
+    template = (
+        native.COPY[key][int(case.language == "ta")]
+        if use_native and key in native.COPY
+        else COPY[key][idx]
+    )
+    msg = template.format(
+        when=when, address=address, slots=" / ".join(names[SLOTS.index(s)] for s in slots)
+    )
     if key in {"invalid", "day", "ask"}:
         days = options(today) if available_days is None else available_days
         msg += "\n" + " / ".join(d.isoformat() for d in days) + " (IST)"

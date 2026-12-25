@@ -107,6 +107,8 @@ def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep
             finished.set()
             await asyncio.gather(*workers)
             gateway.client.close()
+            if flow.extractor:
+                flow.extractor.client.close()
             if demo:
                 demo.client.close()
             store.close()

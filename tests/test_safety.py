@@ -24,6 +24,10 @@ from rescue.tms import IST
         "Don't cancel, please bring it",
         "I don't want a return",
         "I want this delivered, not returned",
+        "I never asked you to cancel it",
+        "I don't want this order delayed",
+        "Cancel my return, I need that parcel",
+        "Why did you cancel it?",
     ],
 )
 def test_keep_or_uncertain_never_returns(tms, text):
@@ -83,6 +87,8 @@ def test_return_recap_explains_cancellation(tms):
         "Don't message me at night",
         "Stop messaging during work hours",
         "Don't send messages on weekends",
+        "Why did you stop messaging me?",
+        "Don't send messages in the afternoon",
     ],
 )
 def test_contact_or_delivery_preference_is_not_opt_out(tms, text):
@@ -125,6 +131,8 @@ def test_explicit_opt_out_overrides_recap(tms, text):
         "tomorrow morning or tomorrow afternoon",
         "not tomorrow, evening instead",
         "tomorrow evening, actually not tomorrow",
+        "I can't make it then",
+        "That doesn't work for me",
     ],
 )
 def test_negated_or_out_of_range_clears_stale_slot(tms, text):
@@ -211,6 +219,27 @@ def test_past_slot_with_split_turns(tms):
     tms.turn("today")
     tms.turn("yes")
     assert not tms.writes
+
+
+def test_only_offer_open_slots_today(tms):
+    tms.now = at(16, 30)
+    tms.start()
+    reply = tms.turn("today")[0]["text"].lower()
+    assert "evening" in reply and "morning" not in reply and "afternoon" not in reply
+    tms.turn("evening")
+    tms.now = at(20)
+    reply = tms.turn("yes")[0]["text"]
+    assert "2026-12-21" not in reply and "2026-12-22" in reply
+    assert not tms.writes
+
+
+@pytest.mark.parametrize("text", ["Send it back", "I don't want this order anymore"])
+def test_explicit_decline_needs_separate_yes(tms, text):
+    tms.start()
+    tms.turn(text)
+    assert tms.timeline()["proposal"] == "rto" and not tms.writes
+    tms.turn("yes")
+    assert len(tms.effects) == 1 and tms.effects[0].endswith("/rto")
 
 
 def test_configurable_slot_end_times(tms, monkeypatch):

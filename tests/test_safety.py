@@ -52,7 +52,7 @@ def test_keep_or_uncertain_never_returns(tms, text):
         "How long will this take?",
     ],
 )
-def test_changed_mind_revokes_return(tms, change):
+def test_changed_mind_revokes_return(tms, return_vote, change):
     tms.reason = "CUSTOMER_REFUSED"
     tms.start()
     tms.turn("Cancel it")
@@ -62,7 +62,7 @@ def test_changed_mind_revokes_return(tms, change):
     assert not tms.writes
 
 
-def test_return_recap_explains_cancellation(tms):
+def test_return_recap_explains_cancellation(tms, return_vote):
     tms.reason = "CUSTOMER_REFUSED"
     tms.start()
     recap = tms.turn("Please return this order")[0]["text"].lower()
@@ -234,7 +234,7 @@ def test_only_offer_open_slots_today(tms):
 
 
 @pytest.mark.parametrize("text", ["Send it back", "I don't want this order anymore"])
-def test_explicit_decline_needs_separate_yes(tms, text):
+def test_explicit_decline_needs_separate_yes(tms, return_vote, text):
     tms.start()
     tms.turn(text)
     assert tms.timeline()["proposal"] == "rto" and not tms.writes

@@ -57,7 +57,7 @@ Enable only with `ENABLE_EVAL_HOOKS=true`.
 ## Current pilot
 
 - The public AWS pilot serves synthetic evaluation and demo traffic. Protect it through 31 January 2027 IST. Keep it independent of local tools, tokens, temporary tunnels and chat sessions.
-- Base configuration disables the model. A deployment override can enable local inference. When enabled, send only a closed vocabulary and structured context. Skip uncertain PII and address turns. Never use model output as consent. Desk proposals need fresh customer consent.
+- Base configuration disables inference. Send the redacted current sentence and structured context to the approved classifier. Keep address parsing local. Require local validation of explicit, unconditional consent to the current recap. Only offer an automated return if both rules and model agree. With no model, clarify. Desk proposals need fresh customer consent.
 - Preserve the signed-off test boundaries. The final held-out evaluation is complete. Do not decode, inspect, tune on or run that partition again. Score the 50 new labelled cases exactly once when supplied.
 - For release checks run `uv run pytest`, `uv run ruff check .` and `uv run ruff format --check .`. Check the HTML clients with `scripts/check_ui.cjs`. Use synthetic disposable tenants for smoke tests.
 

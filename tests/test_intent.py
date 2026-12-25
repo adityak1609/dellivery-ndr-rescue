@@ -112,7 +112,7 @@ def test_native_script(tms, request_text, yes, script):
     assert len(tms.effects) == 1
 
 
-def test_booking_words_cannot_authorise_return(tms):
+def test_booking_words_cannot_authorise_return(tms, return_vote):
     tms.start()
     tms.turn("Cancel it")
     tms.turn("yes please book it")

@@ -15,7 +15,7 @@ ADDRESS = "Flat 2, Demo Road, near Bus Stop, PIN 123456"
         ("CUSTOMER_REFUSED", "I didn't order this. Cancel it", "rto", "returned", "returns"),
     ],
 )
-def test_confirmed_actions(tms, reason, request_text, action, phase, owner, outcome):
+def test_confirmed_actions(tms, return_vote, reason, request_text, action, phase, owner, outcome):
     tms.reason = reason
     tms.start()
     result = tms.turn(request_text)
@@ -68,7 +68,7 @@ def test_local_pin_check_and_negative_lookup(tms, caplog):
             assert v not in public
 
 
-def test_refusal_recognition_and_cancelled_consent(tms):
+def test_refusal_recognition_and_cancelled_consent(tms, return_vote):
     tms.reason = "CUSTOMER_REFUSED"
     tms.start()
     assert "recognise" in tms.turn("I never ordered this")[0]["text"]

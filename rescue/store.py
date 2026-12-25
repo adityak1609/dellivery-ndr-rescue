@@ -122,6 +122,12 @@ def record(session, case, kind, **detail):
     session.add(Event(shipment=case.id, kind=kind, detail=detail))
 
 
+class ModelAllowance(Base):
+    __tablename__ = "model_allowance"
+    pilot: Mapped[str] = mapped_column(String(32), primary_key=True)
+    attempts: Mapped[int]
+
+
 class Budget(Base):
     __tablename__ = "api_budgets"
     tenant: Mapped[str] = mapped_column(String(64), primary_key=True)

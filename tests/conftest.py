@@ -202,3 +202,39 @@ def tms(tmp_path):
     )
     with t.connect() as t.client:
         yield t
+
+
+@pytest.fixture
+def return_vote(tms):
+    """Independent offline decline vote for return flow tests. No gold labels or TMS access."""
+    import re
+
+    from rescue.intent import Intent
+
+    class Classifier:
+        client = httpx.Client(trust_env=False)
+
+        def extract(self, data):
+            text = data["message"].casefold()
+            reject = bool(
+                re.search(
+                    r"\bcancel\b|\breturn\b|\brefus\w*|send it back|don't want|not ordered|never ordered|didn't order|nahi chahiye|wapas|नहीं चाहिए|रद्द|वापस|வேண்டாம்|ரத்து|திருப்பி",
+                    text,
+                )
+            )
+            return (
+                Intent(
+                    intent="decline_order" if reject else "unclear",
+                    date=None,
+                    slot=None,
+                    consent="none",
+                    abusive=False,
+                    language="unknown",
+                    script="mixed",
+                ),
+                0,
+                0,
+            )
+
+    if tms.app.state.service.extractor is None:
+        tms.app.state.service.extractor = Classifier()

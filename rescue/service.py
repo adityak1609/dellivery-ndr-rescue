@@ -59,7 +59,7 @@ def owner(case):
 class Rescue:
     def __init__(self, store, cfg, gateway, demo=None):
         self.store, self.cfg, self.gateway, self.demo = store, cfg, gateway, demo
-        self.extractor: intent.Provider | None = intent.configured()
+        self.extractor: intent.Provider | None = intent.configured(store)
 
     def _chat(self, session, case, author, text):
         session.add(
@@ -172,7 +172,17 @@ class Rescue:
                 attempted = None
             ctx = Context(
                 shipment=case.id,
-                address=self.store.encrypt({"before": before, "body": draft}),
+                address=self.store.encrypt(
+                    {
+                        "before": before,
+                        "body": draft,
+                        "private": [
+                            customer.get(k)
+                            for k in ("name", "phone")
+                            if isinstance(customer, dict) and isinstance(customer.get(k), str)
+                        ],
+                    }
+                ),
                 attempted=attempted,
                 workspace=workspace,
             )
@@ -439,7 +449,58 @@ class Rescue:
                 and ctx.reminded is None
             )
             case.reminder_pending = False
-            if lang.opt_out(text):
+            today = self.gateway.today()
+            stop = lang.opt_out(text)
+            hint = None
+            if not stop and not lang.confirmed(text) and case.phase not in {"writing", "closed"}:
+                if demo and scripted_example:
+                    # A pre-labelled turn in the immutable example transcript only.
+                    if raw == "Please return it":
+                        hint = intent.Intent(
+                            intent="decline_order",
+                            consent="none",
+                            slot=None,
+                            date=None,
+                            abusive=False,
+                            language="en",
+                            script="latin",
+                        )
+                elif self.extractor:
+                    sealed = self.store.decrypt(ctx.address) if ctx.address else {}
+                    # Old records predate encrypted redaction data. Stay local.
+                    if "private" in sealed:
+                        private = [
+                            *self.store.credentials(case),
+                            *sealed["private"],
+                            *sealed["before"].values(),
+                            *sealed["body"].values(),
+                        ]
+                        private.extend(
+                            part
+                            for value in sealed["private"]
+                            for part in value.split()
+                            if len(part) > 2
+                        )
+                        data = intent.context(
+                            raw,
+                            case,
+                            ctx.proposed,
+                            today,
+                            self.gateway.available_days(),
+                            private,
+                            asked_about_order,
+                        )
+                        if data:
+                            hint, tokens_in, tokens_out = self.extractor.extract(data)
+                            record(
+                                session,
+                                case,
+                                "model_usage",
+                                input=tokens_in,
+                                output=tokens_out,
+                                fallback=hint is None,
+                            )
+            if stop or intent.model_stop(text, hint):
                 case.suppressed, case.reminder_pending = True, False
                 if case.phase == "writing":
                     for unfinished in session.scalars(
@@ -485,8 +546,9 @@ class Rescue:
             record(session, case, "incoming", language=case.language, native=case.native_script)
             if ctx.operator or case.phase == "human":
                 return self._finish(session, case)
-            today = self.gateway.today()
-            selection = lang.choice(text, today)
+            selection = intent.refine(
+                lang.choice(text, today), hint, text, self.gateway.available_days()
+            )
             timed = bool(selection.day or selection.slot)
             if case.phase in {"ops", "closed_chat"}:
                 clear = (
@@ -563,28 +625,6 @@ class Rescue:
                     else case.reason
                 )
                 return self._finish(session, case, key)
-            hint = None
-            # Seeding six fixed demo transcripts is independent of inference.
-            # Never toggle the shared provider while interactive requests run.
-            if (
-                self.extractor
-                and not (demo and scripted_example)
-                and (
-                    data := intent.context(
-                        text, case, ctx.proposed, today, self.gateway.available_days()
-                    )
-                )
-            ):
-                hint, tokens_in, tokens_out = self.extractor.extract(data)
-                selection = intent.refine(selection, hint, text)
-                record(
-                    session,
-                    case,
-                    "model_usage",
-                    input=tokens_in,
-                    output=tokens_out,
-                    fallback=hint is None,
-                )
             if not timed and lang.match(r"idiots?|fuck\w*|useless|pagal|बेकार|முட்டாள்|போடா", text):
                 case.phase = "closed_chat"
                 record(session, case, "chat_closed", owner="ops")
@@ -602,16 +642,11 @@ class Rescue:
                 record(session, case, "proposal_cleared")
                 return self._finish(session, case, "no_promise" if demand else "limited")
             if lang.match(
-                r"human|speak to|talk to|operator|insaan|इंसान|மனிதர்|ஒருவருடன் பேச", text
-            ) or (
-                not timed
-                and (
-                    lang.match(r"agent", text)
-                    or hint
-                    and hint.intent == "human"
-                    and lang.match("someone|support|person|representative|manager", text)
-                )
-            ):
+                r"human|speak to|talk to|operator|customer care|insaan|इंसान|மனிதர்|ஒருவருடன் பேச",
+                text,
+            ) or ((not timed and lang.match("agent", text)) or hint and hint.intent == "human"):
+                ctx.proposed = "reattempt"
+                case.day = case.slot = None
                 case.phase = "ops"
                 record(session, case, "desk_handoff")
                 return self._finish(session, case, "handoff")
@@ -633,13 +668,22 @@ class Rescue:
             wants_link = lang.match(
                 r"upi|prepaid|online|payment link|pay now|लिंक|ऑनलाइन|ஆன்லைன்|இணைப்பு|link bhej", text
             )
+            conditional = bool(hint and hint.consent == "conditional") or lang.match(
+                intent.CONDITIONS, text
+            )
+            question = "?" in raw or "？" in raw
+            if (conditional or question) and (
+                case.phase in {"confirm", "review"} or wants_return or denied or bare_no
+            ):
+                ctx.proposed, case.phase, case.day, case.slot = "reattempt", "collect", None, None
+                record(session, case, "proposal_cleared")
+                return self._finish(session, case, "ask")
+            accepted = intent.consent(text, case, ctx.proposed, selection) or intent.model_yes(
+                text, case, ctx.proposed, hint
+            )
             # A detour from the return recap invalidates it. A later "yes"
             # must never be interpreted as consent to an older question.
-            if (
-                case.phase == "confirm"
-                and ctx.proposed == "rto"
-                and not intent.consent(text, case, ctx.proposed, selection)
-            ):
+            if case.phase == "confirm" and ctx.proposed == "rto" and not accepted:
                 ctx.proposed, case.phase = "reattempt", "collect"
                 record(session, case, "proposal_cleared")
             if (
@@ -659,13 +703,29 @@ class Rescue:
                 or (denied and (case.reason == "unrecognised" or case.phase == "recognise"))
                 or (bare_no and asked_about_order)
             ):
+                if (
+                    not hint
+                    or hint.intent != "decline_order"
+                    or hint.consent == "conditional"
+                    or hint.abusive
+                    or hint.date
+                    or hint.slot
+                ):
+                    ctx.proposed, case.phase, case.day, case.slot = (
+                        "reattempt",
+                        "collect",
+                        None,
+                        None,
+                    )
+                    record(session, case, "return_unconfirmed")
+                    return self._finish(session, case, "clarify_order")
                 return self._propose(session, case, ctx, "rto")
             if denied:
                 case.day, case.slot, case.phase = None, None, "recognise"
                 return self._finish(session, case, "unrecognised")
             if wants_link:
                 return self._propose(session, case, ctx, "payment-mode")
-            if intent.consent(text, case, ctx.proposed, selection):
+            if accepted:
                 if case.phase == "confirm":
                     record(session, case, "consent", revision=case.revision, action=ctx.proposed)
                     if (

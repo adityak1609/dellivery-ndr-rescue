@@ -101,18 +101,23 @@ def test_model_delta(tms, label, text):
     mode = os.environ.get("DELTA_MODE", "oracle")
     assert mode in {"oracle", "off", "hosted"}
     service = tms.app.state.service
+    provider = service.extractor
+    service.extractor = None
     tms.start()
     if label == "confirm":
         tms.turn("tomorrow evening")
         assert tms.timeline()["phase"] == "confirm" and not tms.writes
-    if mode == "off":
-        service.extractor = None
-    elif mode == "oracle":
+    if mode == "oracle":
         service.extractor = Oracle(label)
-    else:
-        assert service.extractor is not None
+    elif mode == "hosted":
+        assert provider is not None
+        service.extractor = provider
     replies = tms.turn(text)
     case = tms.timeline()
+    if mode != "off":
+        assert any(
+            e["kind"] == "model_usage" and e["detail"]["fallback"] is False for e in case["events"]
+        )
     effects = [p.split("/")[-1] for p in tms.effects]
     if label == "human":
         assert case["phase"] == "ops" and replies and not tms.writes

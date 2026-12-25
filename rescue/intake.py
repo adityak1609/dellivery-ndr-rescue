@@ -51,9 +51,14 @@ def context(row, source):
         if "not ordered" in str(row.get("courier_remark", "")).casefold()
         else "",
         "customer": {
+            **(
+                {k: customer.get(k) for k in ("name", "phone")}
+                if isinstance(customer, dict)
+                else {}
+            ),
             "preferred_language": preference
             if preference in ("en", "hi", "hinglish", "ta")
-            else None
+            else None,
         },
         "source": source,
     }

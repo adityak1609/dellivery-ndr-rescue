@@ -101,7 +101,7 @@ def replay(tms, row, n):
     return "matched"
 
 
-def test_all_development_outcomes(tms):
+def test_all_development_outcomes(tms, return_vote):
     results = Counter()
     for n, row in enumerate(development(), 1):
         outcome = replay(tms, row, n)

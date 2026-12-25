@@ -1,4 +1,4 @@
-"""Deterministic slot extraction and reviewed copy. No free text is sent to a model."""
+"""Deterministic slot extraction and reviewed copy. All customer-facing text comes from templates."""
 
 import re
 import unicodedata
@@ -28,12 +28,7 @@ def match(pattern, text):
     )
 
 
-def opt_out(text):
-    """Recognise a stop command or withdrawal of messaging permission.
-
-    A bare command must stand alone. For longer requests require a messaging
-    object and distinguish temporary limits or a change of contact channel.
-    """
+def contact_exception(text):
     limited_contact = match(
         r"before|after|until|till|between|during|today|tonight|tomorrow|for now|right now|"
         r"at night|in the (?:morning|afternoon|evening)|weekends?|weekdays?|"
@@ -41,6 +36,20 @@ def opt_out(text):
         r"abhi|sirf|pehle|baad|tak|aaj|kal|अभी|सिर्फ|तक|बाद|மட்டும்|வரை",
         text,
     )
+    return limited_contact or match(
+        r"(?:don't|dont|do not|never) (?:stop|unsubscribe|remove|opt out)|"
+        r"why|what|when|how|did you|have you|would happen|क्या|क्यों|ஏன்",
+        text,
+    )
+
+
+def opt_out(text):
+    """Recognise a stop command or withdrawal of messaging permission.
+
+    A bare command must stand alone. For longer requests require a messaging
+    object and distinguish temporary limits or a change of contact channel.
+    """
+    limited_contact = contact_exception(text)
     clauses = re.split(r"\s*[,;.!?।\n]+\s*", text)
     for clause in clauses:
         command = re.sub(r"^(?:(?:please|pls|kindly|kripya|कृपया|தயவுசெய்து) )+", "", clause)
@@ -52,16 +61,12 @@ def opt_out(text):
             command,
         ):
             return True
-        if limited_contact or match(
-            r"(?:don't|dont|do not|never) (?:stop|unsubscribe|remove|opt out)|"
-            r"why|what|when|how|did you|have you|would happen|क्या|क्यों|ஏன்",
-            command,
-        ):
+        if limited_contact:
             continue
         if match(
             r"leave me alone|remove my (?:number|phone number|contact)|"
             r"unsubscribe me|opt me out|stop (?:all |sending (?:me )?)?"
-            r"(?:messaging|texting|contacting|messages?|texts?|sms|notifications?)|"
+            r"(?:messaging|texting|contacting|messages?|msgs?|texts?|sms|notifications?)|"
             r"(?:do not|don't|dont|never) (?:text|contact|message|msg|send (?:me )?(?:any )?(?:messages?|texts?|sms))|"
             r"no more (?:messages|texts|sms)|"
             r"(?:message|msg|messages|sms|sampark) (?:mat (?:karo|karna|bhejo|bhejna)|band (?:karo|kar do))|"
@@ -76,6 +81,11 @@ def opt_out(text):
 
 def order_decision(text):
     """Separate keeping an order, denying recognition and explicitly declining delivery."""
+    if match(
+        r"(?:never|not|didn't|didnt|don't|dont) (?:say|said|tell|told|mean|meant|ask|claim|claimed)",
+        text,
+    ):
+        return "keep"
     # Negation attaches to the action. "Don't want to cancel" protects the order.
     protects_order = match(
         r"(?:not|never|didn't|didnt|don't|dont|won't|no|stop) "
@@ -265,7 +275,7 @@ def _extract_time(text: str, today: date) -> Choice:
             (
                 r"morning|subah|subha|savere|सुबह|सवेरे|காலை|kaalai|kalai",
                 r"afternoon|noon|dopahar|dopaher|dopehar|dupehar|दोपहर|மதியம்|madhiyam|mathiyam",
-                r"evening|shaam|sham|शाम|மாலை|maalai|malai|saaya?ngaa?lam|after (?:5|6|7)(?::00)? ?pm",
+                r"evening|shaam|sham|शाम|மாலை|சாயங்காலம்|maalai|malai|saaya?ngaa?lam|after (?:5|6|7)(?::00)? ?pm",
             ),
         )
         if match(p, text)
@@ -359,6 +369,12 @@ COPY = {
         "Agla prayas {when} ke liye tay hai.",
         "Delivery {when} ke liye book ho gayi hai.",
         "Adutha muyarchi {when} padhivu seiyyappattadhu.",
+    ),
+    "clarify_order": (
+        "Do you still want the parcel? Your order hasn't changed. You can also ask for a person.",
+        "Kya aapko parcel abhi bhi chahiye? Order mein badlav nahin hua. Aap team se baat kar sakte hain.",
+        "Parcel abhi bhi chahiye? Order change nahi hua. Aap team se baat kar sakte hain.",
+        "Parcel innum venduma? Order maaravillai. Engal kuzhuvidam pesalaam.",
     ),
     "ask": (
         "Which day and slot work for you? Choose morning, afternoon or evening.",

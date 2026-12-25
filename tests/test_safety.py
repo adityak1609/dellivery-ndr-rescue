@@ -19,6 +19,11 @@ from rescue.tms import IST
         "order cancel nahi karna",
         "ரத்து செய்ய வேண்டாம், பார்சல் வேண்டும்",
         "Can I return it later?",
+        "I don't want this cancelled",
+        "I don't want this returned",
+        "Don't cancel, please bring it",
+        "I don't want a return",
+        "I want this delivered, not returned",
     ],
 )
 def test_keep_or_uncertain_never_returns(tms, text):
@@ -40,6 +45,7 @@ def test_keep_or_uncertain_never_returns(tms, text):
         "mujhe parcel chahiye",
         "मुझे ऑर्डर चाहिए",
         "எனக்கு பார்சல் வேண்டும்",
+        "How long will this take?",
     ],
 )
 def test_changed_mind_revokes_return(tms, change):
@@ -73,6 +79,10 @@ def test_return_recap_explains_cancellation(tms):
         "कॉल मत करो, मैसेज करो",
         "stop by tomorrow morning",
         "What happens if I type STOP?",
+        "Don't message me, just call me",
+        "Don't message me at night",
+        "Stop messaging during work hours",
+        "Don't send messages on weekends",
     ],
 )
 def test_contact_or_delivery_preference_is_not_opt_out(tms, text):
@@ -112,6 +122,9 @@ def test_explicit_opt_out_overrides_recap(tms, text):
         "நாளை காலை வேண்டாம்",
         "last Monday afternoon",
         "next week Tuesday afternoon",
+        "tomorrow morning or tomorrow afternoon",
+        "not tomorrow, evening instead",
+        "tomorrow evening, actually not tomorrow",
     ],
 )
 def test_negated_or_out_of_range_clears_stale_slot(tms, text):

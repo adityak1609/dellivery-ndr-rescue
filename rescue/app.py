@@ -55,7 +55,14 @@ class DemoStart(PrivateInput):
 
 
 class DeskReply(PrivateInput):
-    template: str = Field(max_length=32)
+    template: str | None = Field(default=None, min_length=1, max_length=32)
+    text: str | None = Field(default=None, min_length=1, max_length=500, repr=False)
+
+
+class DeskProposal(PrivateInput):
+    kind: Literal["reattempt", "rto"]
+    date: str | None = Field(default=None, pattern=r"^\d{4}-\d\d-\d\d$")
+    slot: Literal["morning", "afternoon", "evening"] | None = None
 
 
 class FinalScan(PrivateInput):
@@ -170,6 +177,19 @@ def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep
                 authorization.encode(), ("Bearer " + cfg.webhook_token).encode()
             ):
                 raise HTTPException(403, "forbidden")
+            return enqueue(payload)
+
+        # The sandbox cannot attach bearer headers. A random path is a
+        # capability. Neither receiver trusts data beyond the identifiers.
+        if re.fullmatch(r"[a-zA-Z0-9_-]{43,128}", cfg.webhook_token):
+
+            @api.post("/api/webhooks/ndr/{token}", status_code=202)
+            def sandbox_hook(token: str, payload: dict):
+                if not secrets.compare_digest(token.encode(), cfg.webhook_token.encode()):
+                    raise Missing()
+                return enqueue(payload)
+
+        def enqueue(payload):
             if payload.get("event", payload.get("type")) != "ndr.created":
                 raise HTTPException(422, "invalid_event")
             try:
@@ -272,7 +292,25 @@ def create_app(settings=None, *, transport=None, now=time.time, sleep=time.sleep
 
         @api.post("/api/desk/{cid}/messages")
         def desk_reply(cid: str, payload: DeskReply, scope: DeskAccess):
-            return desk.change(cid, scope, template=payload.template)
+            if (payload.text is None) == (payload.template is None):
+                raise HTTPException(422, "choose_one_reply")
+            if payload.text is not None:
+                cleaned = payload.text.strip()
+                if not cleaned or re.search(
+                    r"refund|discount|free[ -]*(?:delivery|shipping)|cashback|waiv|money back|रिफंड|छूट|मुफ्त|மீளளிப்பு|தள்ளுபடி|இலவச|பணம் திரும்ப|muft|paise wapas|booked|cancelled|canceled",
+                    cleaned,
+                    re.IGNORECASE,
+                ):
+                    raise HTTPException(422, "unsupported_claim")
+            return desk.change(cid, scope, template=payload.template, text=payload.text)
+
+        @api.post("/api/desk/{cid}/propose")
+        def propose(cid: str, payload: DeskProposal, scope: DeskAccess):
+            return desk.handback(cid, scope, payload)
+
+        @api.post("/api/desk/{cid}/handback")
+        def handback(cid: str, scope: DeskAccess):
+            return desk.handback(cid, scope)
 
         @api.post("/api/desk/{cid}/outcome")
         def final_scan(cid: str, payload: FinalScan, scope: DeskAccess):

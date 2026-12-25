@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from . import language as lang
 from .service import Conflict, Missing, owner
-from .store import Case, Chat, Context, Outcome, record
+from .store import Action, Case, Chat, Context, Outcome, prior_booking, record
 
 TEMPLATES = ("desk_check", "desk_slot", "details", "no_promise", "close_politely")
 
@@ -113,8 +113,23 @@ class Desk:
             allowed = self.can_claim(case, final) and ctx.operator in {None, access.operator}
             return {
                 "timeline": self.flow.timeline(cid, demo=access.demo),
+                "slots": {
+                    d.isoformat(): [
+                        slot
+                        for slot in lang.SLOTS
+                        if self.flow.gateway.can_book(d.isoformat(), slot)
+                    ]
+                    for d in self.flow.gateway.available_days()
+                },
                 "chat": self.history(db, cid),
                 "mine": ctx.operator == access.operator,
+                "final": final.outcome if final else None,
+                "can_record": bool(
+                    ctx.opened
+                    and not final
+                    and case.phase not in {"writing", "opting_out"}
+                    and ctx.operator in {None, access.operator}
+                ),
                 "claimable": allowed and ctx.operator is None,
                 "templates": {k: lang.reply(case, k, self.flow.gateway.today()) for k in TEMPLATES}
                 if allowed and ctx.operator
@@ -128,7 +143,7 @@ class Desk:
             and case.phase not in {"writing", "opting_out", "closed_chat", "closed"}
         )
 
-    def change(self, cid, access, *, template=None, release=False):
+    def change(self, cid, access, *, template=None, text=None, release=False):
         ref = self.store.find_ref(cid, access.demo)
         if not ref:
             raise Missing()
@@ -140,28 +155,92 @@ class Desk:
                 if ctx.operator != access.operator:
                     raise Conflict()
                 case.phase, ctx.operator = "ops", None
-                record(db, case, "returned_to_queue", owner="ops")
-            elif template is None:
+                record(db, case, "returned_to_queue", owner="ops", operator=access.operator[:12])
+            elif template is None and text is None:
                 if ctx.operator is None:
                     ctx.operator = access.operator
                     case.reminder_pending = False
                     case.phase = "human"
-                    record(db, case, "taken_over", owner="ops")
+                    record(db, case, "taken_over", owner="ops", operator=access.operator[:12])
                     record(db, case, "reminders_cancelled")
             else:
                 if (
-                    template not in TEMPLATES
+                    (text is None and template not in TEMPLATES)
                     or ctx.operator != access.operator
                     or case.phase != "human"
                 ):
                     raise Conflict()
-                body = lang.reply(case, template, self.flow.gateway.today())
+                body = (
+                    text.strip() if text else lang.reply(case, template, self.flow.gateway.today())
+                )
                 self.flow._chat(db, case, "desk", body)
-                record(db, case, "desk_reply", template=template, language=case.language)
+                record(
+                    db,
+                    case,
+                    "desk_reply",
+                    template=template or "typed",
+                    language=case.language,
+                    operator=access.operator[:12],
+                )
                 if template == "close_politely":
                     case.phase, ctx.operator = "closed_chat", None
                     record(db, case, "chat_closed", owner="ops")
         return {"ok": True}
+
+    def handback(self, cid, access, proposal=None):
+        ref = self.store.find_ref(cid, access.demo)
+        if not ref:
+            raise Missing()
+        with self.store.locked(ref), self.store.session() as db:
+            case, ctx, final = self._get(db, cid, access)
+            if (
+                not self.can_claim(case, final)
+                or case.phase != "human"
+                or ctx.operator != access.operator
+                or db.scalar(
+                    select(Action.id)
+                    .where(
+                        Action.shipment == cid,
+                        Action.state.in_(("unknown", "conflict", "ready", "sending")),
+                    )
+                    .limit(1)
+                )
+            ):
+                raise Conflict()
+            # Taking over always invalidates earlier consent. A desk proposal
+            # hands control back to the ordinary customer confirmation path.
+            policy = self.flow.cfg.brand(case.brand)
+            ctx.operator = None
+            case.phase, case.day, case.slot = "collect", None, None
+            ctx.proposed = "reattempt"
+            previous = prior_booking(db, cid)
+            if not proposal:
+                record(db, case, "handed_back", operator=access.operator[:12])
+                if previous:
+                    case.phase, case.day, case.slot = (
+                        "scheduled",
+                        previous["date"],
+                        previous["slot"],
+                    )
+                    return self.flow._finish(db, case, "scheduled")
+                return self.flow._finish(db, case, "ask")
+            if proposal.kind not in policy.actions:
+                raise Conflict()
+            record(db, case, "desk_proposal", operator=access.operator[:12], action=proposal.kind)
+            if proposal.kind == "rto":
+                if proposal.date or proposal.slot:
+                    raise Conflict()
+                return self.flow._propose(db, case, ctx, "rto")
+            try:
+                valid = self.flow.gateway.can_book(proposal.date, proposal.slot)
+            except ValueError:
+                valid = False
+            if not valid or previous == {"date": proposal.date, "slot": proposal.slot}:
+                raise Conflict()
+            case.revision += 1
+            case.phase, case.day, case.slot = "confirm", proposal.date, proposal.slot
+            record(db, case, "proposed", date=case.day, slot=case.slot, revision=case.revision)
+            return self.flow._finish(db, case, "confirm")
 
     def outcome(self, cid, access, outcome, cost_paise):
         ref = self.store.find_ref(cid, access.demo)
@@ -173,14 +252,25 @@ class Desk:
                 if (prior.outcome, prior.cost_paise) != (outcome, cost_paise):
                     raise Conflict()
             else:
-                if not ctx.opened or case.phase in {"writing", "opting_out"}:
+                if (
+                    not ctx.opened
+                    or case.phase in {"writing", "opting_out"}
+                    or ctx.operator not in {None, access.operator}
+                ):
                     raise Conflict()
                 db.add(Outcome(shipment=cid, outcome=outcome, cost_paise=cost_paise))
                 case.reminder_pending = False
                 ctx.operator = None
                 if not case.suppressed:
                     case.phase = "closed"
-                record(db, case, "physical_outcome", outcome=outcome)
+                record(
+                    db,
+                    case,
+                    "physical_outcome",
+                    outcome=outcome,
+                    operator=access.operator[:12],
+                    cost_paise=cost_paise,
+                )
         return {"ok": True}
 
     def examples(self, access):

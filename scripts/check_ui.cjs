@@ -11,6 +11,10 @@ async function until(fn){
 async function page(path,workspace){
   const dom=await JSDOM.fromURL(base+path,{runScripts:"outside-only",pretendToBeVisual:true});
   const w=dom.window;
+  if(!w.HTMLDialogElement.prototype.showModal){
+    w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+    w.HTMLDialogElement.prototype.close=function(){this.open=false;};
+  }
   opened.push(w);
   if(workspace)w.localStorage.setItem("ndr-demo",workspace);
   w.fetch=(p,opts)=>fetch(new URL(p,base),opts);
@@ -87,14 +91,36 @@ async function run(){
   await until(()=>desk("events").textContent.includes("Desk reply"));
   assert.equal(desk("events").hidden,false);
   console.log("PASS exclusive human takeover, desk to customer reply and bot pause");
-  desk("sample").click();await until(()=>desk("rescued").textContent==="50%"&&!desk("sample").disabled);
-  assert.equal(desk("cost").textContent,"₹6.00");
-  desk("owner").value="ops";
-  await desk("owner").oninput(new win.Event("input"));
-  await until(()=>!desk("view").hidden);
-  assert.ok(win.document.querySelectorAll(".row").length>=2);
-  assert.ok(Array.from(win.document.querySelectorAll(".row .chip")).every(c=>c.classList.contains("ops")));
+  desk("conversation").click();
+  desk("write").click();
+  desk("freeText").value="Please check your delivery slot.";
+  desk("editForm").requestSubmit();
+  await until(()=>desk("chat").textContent.includes("Please check your delivery slot.")&&!desk("propose").disabled);
+  desk("propose").click();
+  desk("whenDay").value=date.toISOString().slice(0,10);
+  desk("whenDay").onchange();
+  desk("whenSlot").value="evening";
+  desk("editForm").requestSubmit();
+  await until(()=>desk("reply").hidden&&!desk("record").disabled);
+  await send("yes");assert.equal(el("status").textContent,"Verified");
+  desk("record").click();
+  desk("scan").value="delivered";desk("expense").value="5.00";
+  desk("editForm").requestSubmit();
+  await until(()=>desk("record").hidden&&!desk("sample").disabled);
+  assert.equal(desk("cost").textContent,"₹5.00");
+  console.log("PASS typed desk reply, fresh recap, customer consent and scan cost");
+  const fresh=await page("/ops");
+  const freshDesk=fresh.el;
+  await until(()=>!freshDesk("desk").hidden);
+  freshDesk("sample").click();await until(()=>freshDesk("rescued").textContent==="50%"&&!freshDesk("sample").disabled);
+  assert.equal(freshDesk("cost").textContent,"₹6.00");
+  freshDesk("owner").value="ops";
+  await freshDesk("owner").oninput(new win.Event("input"));
+  await until(()=>!freshDesk("view").hidden);
+  assert.ok(fresh.w.document.querySelectorAll(".row").length>=2);
+  assert.ok(Array.from(fresh.w.document.querySelectorAll(".row .chip")).every(c=>c.classList.contains("ops")));
   assert.equal(desk("error").hidden,true);
+  assert.equal(freshDesk("error").hidden,true);
   console.log("PASS filters and delivery-backed metrics");
 }
 run().catch(error=>{console.error(error.message);process.exitCode=1;}).finally(()=>opened.forEach(w=>w.close()));

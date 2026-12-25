@@ -69,6 +69,10 @@
             <div class="controls">
               <button class="primary" id="take" hidden>Take over</button>
               <button class="reset" id="release" hidden>Return to desk</button>
+              <button class="reset" id="write" hidden>Type reply</button>
+              <button class="primary" id="propose" hidden>Propose action</button>
+              <button class="reset" id="handback" hidden>Resume assistant</button>
+              <button class="reset" id="record" hidden>Record outcome</button>
               <button class="primary" id="approve" hidden>Approve booking</button>
               <a class="reset" id="chatlink" target="_blank" rel="noopener" hidden>Open customer view ↗</a>
               <span id="explain"></span>
@@ -85,4 +89,26 @@
     <footer><span id="foot">Demo data · Simulated outcomes and costs</span><span>All times in IST</span></footer>
   </div>
 </main>
+<dialog id="editor" aria-labelledby="editorTitle">
+  <form id="editForm">
+    <small id="editSubject"></small>
+    <h2 id="editorTitle"></h2>
+    <section id="writeFields" hidden>
+      <label>Message<textarea id="freeText" maxlength="500" rows="4" placeholder="Type your reply in the customer’s language"></textarea></label>
+      <p>Keep it factual. Avoid refunds, discounts, free delivery and unverified booking promises.</p>
+    </section>
+    <section id="proposalFields" hidden>
+      <label>Action<select id="actionKind"><option value="reattempt">Schedule another attempt</option><option value="rto">Cancel delivery and return</option></select></label>
+      <div id="slotFields"><label>Day · IST<select id="whenDay"></select></label><label>Window<select id="whenSlot"></select></label></div>
+      <p>Sending the recap returns the chat to the assistant. Only a fresh customer confirmation can authorize the change.</p>
+    </section>
+    <section id="outcomeFields" hidden>
+      <label>Final carrier scan<select id="scan"><option value="">Select verified outcome</option><option value="delivered">Delivered</option><option value="rto">Returned to origin</option></select></label>
+      <label>Total cost in ₹<input id="expense" type="number" min="0" step="0.01" max="1000000" placeholder="Leave blank if unknown"></label>
+      <p>This closes the case permanently. Record the physical delivery result from the carrier.</p>
+    </section>
+    <p id="editError" role="alert" hidden></p>
+    <div class="controls"><button id="dismiss" type="button" class="reset">Cancel</button><button id="submitEdit" class="primary">Save</button></div>
+  </form>
+</dialog>
 </body></html>

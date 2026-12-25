@@ -98,6 +98,9 @@ function render(d){
   }
   templates=d.templates;
   const reply=Object.keys(templates).length>0;
+  for(const id of ["write","propose","handback"])show(id,reply);
+  show("record",d.can_record);
+  for(const id of ["write","propose","record"])el(id).onclick=()=>openEdit(id,d);
   show("take",d.claimable);show("release",reply);
   show("approve",live&&t.phase==="review"&&d.claimable);
   show("chatlink",live&&!t.suppressed&&t.phase!=="closed");
@@ -147,6 +150,50 @@ async function act(endpoint,payload={}){
   try{await api(endpoint,payload);await refresh();}
   catch(err){problem(err);}
   finally{busy=false;document.querySelectorAll("button").forEach(b=>b.disabled=false);}
+}
+el("handback").onclick=()=>act(route()+"/handback");
+const editor=el("editor");
+el("dismiss").onclick=()=>editor.close();
+function openEdit(mode,d){
+  const target=selected, endpoint=route(), form=el("editForm");
+  const [title,cta,action]={
+    write:["Reply to customer","Send reply","messages"],
+    propose:["Request confirmation","Send recap","propose"],
+    record:["Record outcome","Close case","outcome"]
+  }[mode];
+  form.reset();
+  assign("editorTitle",title);assign("submitEdit",cta);assign("editSubject",el("title").textContent);
+  show("writeFields",mode==="write");show("proposalFields",mode==="propose");show("outcomeFields",mode==="record");
+  show("editError",false);
+  const day=el("whenDay"),slot=el("whenSlot"),kind=el("actionKind");
+  day.replaceChildren(...Object.keys(d.slots).map(k=>new Option(k,k)));
+  day.onchange=()=>slot.replaceChildren(...(d.slots[day.value]||[]).map(s=>new Option(human(s),s)));
+  kind.onchange=()=>show("slotFields",kind.value==="reattempt");
+  day.onchange();kind.onchange();
+  const warn=text=>{show("editError",true);assign("editError",text);};
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(target!==selected)return warn("Selection changed. Reopen the case.");
+    if(busy)return;
+    let payload;
+    if(mode==="write"){
+      const text=el("freeText").value.trim();
+      if(!text||/refund|discount|free[ -]*(delivery|shipping)|cashback|waiv|money back|booked|cancelled|canceled/i.test(text))return warn("Enter a factual reply without a financial or booking promise.");
+      payload={text};
+    }else if(mode==="propose"){
+      payload={kind:kind.value};
+      if(kind.value==="reattempt")Object.assign(payload,{date:day.value,slot:slot.value});
+    }else{
+      if(!el("scan").value)return warn("Select a verified scan.");
+      const cost=el("expense").value;
+      payload={outcome:el("scan").value,cost_paise:cost===""?null:Math.round(100*Number(cost))};
+    }
+    busy=true;el("submitEdit").disabled=true;
+    try{await api(endpoint+"/"+action,payload);editor.close();await refresh();}
+    catch(err){warn(err.message==="422"?"Check the details and remove any unsupported promises.":"Case or slot unavailable. Refresh and check its current status.");}
+    finally{busy=false;el("submitEdit").disabled=false;}
+  };
+  editor.showModal();
 }
 el("sample").onclick=()=>act("/api/demo/examples");
 el("auth").onsubmit=e=>{e.preventDefault();token=el("token").value;el("token").value="";show("error",false);poll();};

@@ -83,3 +83,18 @@ input[type=checkbox]{accent-color:var(--green);width:16px;height:16px}
  .top{flex-wrap:wrap}
  .controls span{flex-basis:100%}
 }
+
+#actions{max-height:54%;overflow:auto}
+#editor{border:1px solid var(--line);border-radius:20px;width:min(92vw,460px);padding:0;color:var(--ink);margin:auto;box-shadow:0 24px 100px #102d2850}
+#editor::backdrop{background:#15302e77;backdrop-filter:blur(3px)}
+#editForm{padding:26px;display:grid;gap:16px}
+#editor h2{font-size:22px}
+#editor small,#editor p{font-size:13px;line-height:1.5;color:var(--muted);margin:0}
+#editor label{font-size:13px;font-weight:600;display:grid;gap:6px;min-width:0}
+#editor section{display:grid;gap:14px}
+#slotFields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#editor textarea{font:inherit;font-weight:400;padding:12px;resize:vertical;border:1px solid #cfdad7;border-radius:10px}
+#editor .controls{justify-content:flex-end}
+#editor #editError{color:#a0321c;background:#fff1ed;padding:10px;border-radius:8px}
+#reply select{min-width:0;flex:1}
+@media(max-width:600px){#slotFields{grid-template-columns:1fr}#actions .controls{gap:7px}#actions button{padding:8px}.review{height:660px}}

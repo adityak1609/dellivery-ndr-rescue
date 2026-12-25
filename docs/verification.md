@@ -2,7 +2,24 @@
 
 **25 December 2026** · [Public simulator](https://13.205.128.39/) · [Ops demo](https://13.205.128.39/ops) · [Walkthrough](walkthrough.md)
 
-## Release checks
+## Classifier revision, 25 December
+
+The 40 synthetic paraphrases in [the development challenge](../tests/test_model_delta.py) were committed before changing routing. They cover handoff, opt-out, booking consent and implied times. Each case checks the conversation state and fake carrier effects. They are deliberately difficult and are unsuitable for estimating customer accuracy.
+
+| Run | Passed | What the result measures |
+|---|---:|---|
+| Before routing changes, model off | 0/40 | Baseline |
+| After routing changes, model off | 0/40 | Continued dependence on inference |
+| Injected correct class | 40/40 | Routing ceiling with perfect labels |
+| Qwen3 1.7B Q3_K_S, first CPU trial | 10/40 | Real model on the private Lightsail test server. Nine opt-outs and one confirmation passed. No handoff or time cases passed. |
+
+The initial local run found a cancellation rule that also matched some genuine refusals. After correcting it, all 305 tests in that revision passed. Positive return-path tests provide a simulated classifier vote when inference is disabled. Separate negative tests require clarification when the provider is absent, wrong or disagrees with local evidence. The previous model-enabled green tests below did not establish a gain over rules alone.
+
+**Bedrock access blocked.** The account reported zero Mumbai requests per minute for Qwen3 235B on demand and Nova Lite cross-region. Synthetic calls to seven Mumbai model or profile IDs and a Virginia probe returned `Operation not allowed`. No billing migration or new long-lived key was made. The adapter and durable counter passed mock transport tests only. The shared pilot database caps attempts at 2,000, including failures, and rejects prompts over 4,096 bytes. At the AWS Price List API Mumbai rates observed on 25 December ($0.26 input and $1.04 output per million tokens), budgeting 5,120 input tokens including overhead and 180 output tokens per attempt gives an estimated $3.04 upper allowance. This is an application counter, not an AWS account spending limit. Never use the same paid key across isolated test databases or reset its counter. Recheck prices, quota, identity and logging before enabling.
+
+**Independent review.** The [offline form](blind-review.html) collects 50 fictional messages from a reviewer. It has no network access. Include all eight behaviours and four languages. Keep the download outside the repository and away from the developer until the candidate is frozen. A reviewer can then place it at `.private/blind50.jsonl`, configure the frozen classifier and run `uv run python -m scripts.blind` once. The scorer records a revision, file digest and aggregate counts. The form’s single-message exercise is separate from the original labelled multi-turn replay. No blind score is available.
+
+## Earlier pilot checks
 
 | Check | Observed result |
 |---|---|

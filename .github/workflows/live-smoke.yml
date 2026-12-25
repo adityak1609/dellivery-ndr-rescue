@@ -1,0 +1,40 @@
+name: Pilot live booking and certificate
+on:
+  workflow_dispatch:
+  schedule:
+    # 07:47 IST every day of the pilot, including 30 and 31 January.
+    - cron: '17 2 * 1,12 *'
+permissions:
+  contents: read
+concurrency:
+  group: pilot-live-smoke
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'adityak1609/dellivery-ndr-rescue' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check pilot window
+        id: dates
+        run: |
+          if [[ "$(date -u +%F)" < "2027-02-01" ]]; then
+            echo "active=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.dates.outputs.active
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: steps.dates.outputs.active
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify public TLS and a synthetic booking
+        if: steps.dates.outputs.active
+        env:
+          TMS_BASE_URL: https://d2fx6o52qv8n2b.cloudfront.net
+          RESCUE_APP_URL: https://13.205.128.39
+        run: |
+          python -m pip install uv==0.11.19
+          uv run --frozen python -m scripts.smoke
+          openssl s_client -connect 13.205.128.39:443 -verify_return_error -verify_ip 13.205.128.39 </dev/null 2>/dev/null | openssl x509 -noout -enddate -checkend 129600

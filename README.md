@@ -4,7 +4,7 @@ An NDR pilot for missed cash-on-delivery shipments. Customers can reschedule, co
 
 **[Live simulator](https://13.205.128.39/) · [Demo desk](https://13.205.128.39/ops) · [Service health](https://13.205.128.39/healthz)**
 
-The AWS Lightsail pilot runs in Mumbai on a single host with persistent Postgres and a private SmolLM2 intent service. It remains usable via local rules if that service times out. The evaluation base is `https://13.205.128.39`. Use synthetic data only. The simulator has a separate carrier and workspace. The evaluation API calls the configured TMS with the supplied conversation credential.
+The AWS Lightsail pilot runs in Mumbai on a single host with persistent Postgres and a configurable intent classifier. When inference is unavailable, local booking, address and STOP rules remain active. Automated return proposals require classifier agreement. The evaluation base is `https://13.205.128.39`. Use synthetic data only. The simulator has a separate carrier and workspace. The evaluation API calls the configured TMS with the supplied conversation credential.
 
 ```mermaid
 flowchart LR
@@ -12,7 +12,7 @@ flowchart LR
   V --> C[Customer web chat]
   E[Eval API] --> C
   C --> R{Local validation}
-  C -. masked vocabulary .-> M[Optional intent model]
+  C -. redacted sentence .-> M[Optional intent model]
   M -. structured hint .-> R
   R -->|Confirm exact recap| W[Durable write intent]
   R -->|STOP| S[Suppress immediately]
@@ -74,12 +74,14 @@ The Windows launcher enables eval hooks locally. A standalone deployment enables
 
 - **Consent is shipment-scoped.** One canonical case per credential namespace and AWB absorbs repeated opens. The app serialises confirmations under a shipment lock. PostgreSQL advisory locks coordinate separate processes. A write row binds a revision to one persisted key and payload before sending. The key fingerprint assumes a stable sandbox key per tenant. Key rotation and recurring delivery episodes need an explicit tenant and episode mapping before broader use.
 - **Response loss is recoverable.** A complete first response proves success. A timeout, write 5xx or partial response requires a shipment read before considering another POST. A retry reuses the original key, then checks fresh state. Conflicts and exhausted retries go to ops. A recovery scan or the next turn resumes an interrupted dispatch under the same lock.
-- **Deterministic conversation.** Local parsers handle day, slot, language and consent. The application uses rules and reviewed templates. An optional model receives a restricted vocabulary, allowed dates and a pending question. Its suggestions cannot authorise a change. Hindi and Tamil script replies await native-speaker review. Free-form language outside the parser's vocabulary may need clarification. Slots follow IST, today through day +3, excluding Sunday.
+- **Deterministic conversation.** Local parsers handle day, slot, language and consent. The application uses rules and reviewed templates. The model sees a locally redacted sentence, allowed dates and a pending question. It has no TMS credentials. Code validates consent and vetoes conditional replies. Hindi and Tamil script replies await native-speaker review. Free-form language outside the parser's vocabulary may need clarification. Slots follow IST, today through day +3, excluding Sunday.
 - **One deployable application.** FastAPI serves the chat assets and the API. The contained interaction needs no separate frontend server. Synchronous request handlers wait through verified write completion. SQLite is available for single-process development. Use Postgres for persistent hosting.
 
 ## Model and evaluation
 
-The base Compose configuration defaults to `LLM_PROVIDER=off`. The optional [model sidecar](compose.model.yaml) runs llama.cpp on the API container’s private loopback interface with no published model port. Put the [SmolLM2 135M Instruct Q4_K_M weights](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF) in `models/small.gguf` before enabling this profile. The tested file has SHA-256 `2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d`. Compose loads the additional file when installed as `compose.override.yaml`. For an approved endpoint, set `LLM_PROVIDER=openai-compatible` or `llama.cpp`, `LLM_BASE_URL` including the API version, `LLM_MODEL` and, when needed, `LLM_API_KEY`. Use HTTPS or a loopback model server. Run `uv run python -m scripts.benchmark` for instrumented adversarial tests. The provider validates strict JSON, retries once and falls back to rules. The model may help identify a handoff or clarify a partially specified slot. Local evidence and policy control the recap. STOP, PII screening, dates, addresses, consent and dispatch are enforced in code.
+The base Compose configuration defaults to `LLM_PROVIDER=off`. Set `LLM_PROVIDER=openai-compatible` or `llama.cpp`, `LLM_BASE_URL` including the API version, `LLM_MODEL` and, when needed, `LLM_API_KEY`. Use only approved HTTPS services or a private loopback server. The Bedrock adapter uses `LLM_PROVIDER=bedrock` with a scoped `LLM_API_KEY`, the Mumbai runtime and Qwen3 235B. See [verification](docs/verification.md) for access limitations. Keep keys in the host secret store. Never configure a personal AWS login in the app.
+
+Run `uv run pytest tests/test_model_delta.py` with `DELTA_MODE=off`, `oracle` or `hosted`. The first mode intentionally fails for model-dependent messages. The default oracle injects the expected class to isolate the routing logic. Only hosted mode exercises a configured provider. The 40 messages were written for development before the routing change. They give no unbiased estimate of customer accuracy. The return tests use a separate offline classifier fixture when inference is disabled. Disagreement, absence and false-positive votes have explicit regression tests.
 
 The optional fresh evaluation reads 50 labelled cases in the development replay format from `.private/fresh.jsonl` with `uv run python -m scripts.evaluate fresh`. Keep these files private. The fresh and held-out scorers each create a one-use lock before scoring. The held-out run is complete. Do not run it again.
 

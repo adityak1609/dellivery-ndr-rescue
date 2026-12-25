@@ -74,8 +74,13 @@ cat >/etc/cron.d/dellivery <<'CRON'
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 22 */6 * * * root /opt/ndr-acme/bin/certbot renew --quiet --deploy-hook "systemctl reload nginx"
-*/5 * * * * root cd /opt/dellivery && (curl -fsS --retry 3 --retry-delay 5 --max-time 10 http://127.0.0.1:8790/healthz >/dev/null || docker compose up -d --force-recreate --no-deps api)
+*/5 * * * * root cd /opt/dellivery && (curl -fsS --retry 3 --retry-delay 5 --max-time 10 http://127.0.0.1:8790/healthz >/dev/null || docker compose up -d --force-recreate --no-deps api $(docker compose config --services | grep -x intent || true))
 17 2 * * * root cd /opt/dellivery && umask 077 && mkdir -p /var/backups/ndr && docker compose exec -T db pg_dump -U rescue -Fc rescue > /var/backups/ndr/rescue-$(date +\%u).dump
 CRON
+if [ -f compose.override.yaml ]; then
+  cat >>/etc/cron.d/dellivery <<'CRON'
+*/5 * * * * root cd /opt/dellivery && (docker compose exec -T api /app/.venv/bin/python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18993/health', timeout=10)" || docker compose up -d --no-deps --force-recreate intent)
+CRON
+fi
 systemctl enable --now cron
 curl -fsS http://127.0.0.1:8790/healthz

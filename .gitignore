@@ -1,3 +1,5 @@
+/models/
+*.gguf
 /pack/
 /pack.*
 /.private/

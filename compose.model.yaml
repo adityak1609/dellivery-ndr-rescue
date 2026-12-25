@@ -1,0 +1,26 @@
+# Optional local inference on the pilot. Weights are provisioned outside Git.
+services:
+  api:
+    environment:
+      LLM_PROVIDER: llama.cpp
+      LLM_MODEL: small
+      LLM_BASE_URL: http://127.0.0.1:18993/v1
+      LLM_API_KEY: ""
+  intent:
+    image: ghcr.io/ggml-org/llama.cpp@sha256:51eedc876589a6ac3f0d99b62aa37a538250801c3045e9fdf344cd3c3bdd63fe
+    network_mode: service:api
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 1.80
+    mem_limit: 420m
+    volumes:
+      - ./models/small.gguf:/model.gguf:ro
+    command: ["-m", "/model.gguf", "--host", "127.0.0.1", "--port", "18993", "-c", "2048", "-np", "1", "-t", "2", "--alias", "small", "--log-disable"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18993/health"]
+      interval: 30s
+      timeout: 12s
+      retries: 4
+      start_period: 20s

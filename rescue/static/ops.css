@@ -20,6 +20,12 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #e5a
 .filters{margin:18px 0;font-size:13px;flex-wrap:wrap}
 .filters label{display:flex;gap:5px;align-items:center;cursor:pointer}
 #clear{color:var(--green)}
+.review-filter{font-weight:600;color:#874008}
+#reviewCount,.return-flag{padding:2px 7px;border-radius:6px;font-size:12px;font-weight:600}
+.return-flag{display:table;margin-top:6px;line-height:1.55}
+#reviewCount,.return-flag,.return-note{background:#fff1d6;color:#783800}
+#returnNote{margin:0 18px 10px;padding:9px 12px;border-radius:8px;font-size:13px;line-height:1.45}
+.scripted{color:#475c76;background:#eaf0f8}
 select,input:not([type=checkbox]){background:#fff;border:1px solid #cfdad7;border-radius:8px;padding:9px 12px;min-width:0;max-width:100%}
 select{cursor:pointer}
 input[type=checkbox]{accent-color:var(--green);width:16px;height:16px}

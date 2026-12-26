@@ -51,8 +51,10 @@ function metrics(m){
 }
 function filter(){
   const query=el("find").value.trim().toLowerCase();
+  assign("reviewCount",cases.filter(r=>r.return_unconfirmed).length);
   const list=cases.filter(r=>(r.brand+" "+r.awb_last4).toLowerCase().includes(query)
     &&["owner","phase","reason","lang"].every(k=>!el(k).value||r[k==="lang"?"language":k]===el(k).value)
+    &&(!el("returns").checked||r.return_unconfirmed)
     &&(!el("repeat").checked||r.attempt>=2));
   if(!list.some(r=>r.id===selected))selected=list[0]?.id||"";
   show("view",Boolean(selected));show("blank",!selected);
@@ -67,6 +69,8 @@ function filter(){
     bottom.append(node("span",r.outcome?human(r.outcome):statusNames[r.phase]||human(r.phase),"chip "+r.owner),
       node("small",r.language.toUpperCase()+" · "+(r.attempt>1?"⚑ ":"")+"Attempt "+r.attempt));
     button.append(top,node("span",caseNames[r.reason]),bottom);
+    if(r.return_unconfirmed)button.append(node("span","Unconfirmed return","return-flag"));
+    if(r.scripted_return)button.append(node("span","Scripted return","return-flag scripted"));
     button.onclick=()=>{selected=r.id;refreshDetail();};
     return button;
   });
@@ -77,8 +81,15 @@ function render(d){
   assign("title",t.brand+" · AWB …"+t.awb_last4);
   assign("description",caseNames[t.reason]+" · "+t.language.toUpperCase()+" · Attempt "+t.attempt);
   assign("badge",statusNames[t.phase]||human(t.phase));
-  el("badge").className=t.owner;
-  assign("ownership",d.mine&&!t.suppressed?"You own this":names[t.owner]);
+  const owner=d.return_unconfirmed?"ops":t.owner;
+  el("badge").className=owner;
+  assign("ownership",d.mine&&!t.suppressed?"You own this":names[owner]);
+  show("returnNote",d.return_unconfirmed||d.scripted_return);
+  el("returnNote").className=d.scripted_return?"scripted":"return-note";
+  assign("returnNote",d.scripted_return?"Scripted return · Sample conversation and carrier scan for this demo.":
+    t.suppressed?"Unconfirmed return · STOP received. Review internally only.":
+    t.phase==="confirm"&&t.proposal==="rto"?"Unconfirmed return · Waiting for the customer to confirm the return recap.":
+    "Unconfirmed return · Review the conversation before proposing a return. A fresh confirmation is required.");
   const signature=selected+":"+d.chat.length+":"+t.events.length;
   if(el("chat").dataset.key!==signature){
     el("chat").dataset.key=signature;
@@ -207,7 +218,7 @@ for(const [k,v] of Object.entries(statusNames))el("phase").add(new Option(v,k));
 for(const item of document.querySelectorAll(".filters input,.filters select"))item.oninput=refreshDetail;
 el("clear").onclick=()=>{for(const item of document.querySelectorAll(".filters input,.filters select")){
   if(item.type==="checkbox")item.checked=false;else item.value="";
-}refreshDetail();};
+}return refreshDetail();};
 function tab(audit){
   show("chat",!audit);show("events",audit);
   el("audit").setAttribute("aria-pressed",String(audit));

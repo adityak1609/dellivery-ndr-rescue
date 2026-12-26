@@ -46,6 +46,7 @@
       <select id="phase" aria-label="Status"><option value="">All statuses</option></select>
       <select id="lang" aria-label="Language"><option value="">All languages</option><option value="en">English</option><option value="hi">Hindi</option><option value="hinglish">Hinglish</option><option value="ta">Tamil</option><option value="unknown">Unknown</option></select>
       <label><input type="checkbox" id="repeat"> Repeat attempts</label>
+      <label class="review-filter"><input type="checkbox" id="returns"> Unconfirmed returns <span id="reviewCount">0</span></label>
       <button id="clear">Clear</button>
     </div>
     <div id="panels">
@@ -58,6 +59,7 @@
         <div id="view" hidden>
           <div class="top"><div><h2 id="title"></h2><small id="description"></small></div>
             <span id="badge"></span></div>
+          <div id="returnNote" hidden></div>
           <div class="tabs">
             <button id="conversation" aria-pressed="true">Conversation</button>
             <button id="audit" aria-pressed="false">Timeline</button>

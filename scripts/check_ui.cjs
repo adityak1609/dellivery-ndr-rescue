@@ -28,7 +28,7 @@ async function page(path,workspace){
   return {w,el:id=>w.document.getElementById(id)};
 }
 
-async function run(){
+async function customerFixture(){
   const {el,w}=await page("/");
   async function idle(){
     await until(()=>!el("reset").disabled);
@@ -44,6 +44,12 @@ async function run(){
   assert.equal(el("status").textContent,"Open");
   const date=new Date(Date.now()+86400000+19800000);
   if(date.getUTCDay()===0)date.setUTCDate(date.getUTCDate()+1);
+  return {el,w,send,pick,date,idle};
+}
+
+async function run(){
+  const fixture=await customerFixture();
+  const {el,w,send,pick,date,idle}=fixture;
   for(const loss of [true,false]){
     await send(date.toISOString().slice(0,10)+" afternoon");
     assert.equal(el("status").textContent,"Confirming");
@@ -76,6 +82,10 @@ async function run(){
   await send("Please cancel it");await send("yes");
   assert.equal(el("status").textContent,"Return requested");
   console.log("PASS serviceability, payment link and RTO");
+  await checkMetrics(fixture);
+}
+
+async function checkMetrics({w,el,send,pick,date}){
   await pick("CUSTOMER_NOT_REACHABLE");
   const {el:desk,w:win}=await page("/ops",w.localStorage.getItem("ndr-demo"));
   await until(()=>!desk("take").hidden);
@@ -114,11 +124,26 @@ async function run(){
   await until(()=>!freshDesk("desk").hidden);
   freshDesk("sample").click();await until(()=>freshDesk("rescued").textContent==="50%"&&!freshDesk("sample").disabled);
   assert.equal(freshDesk("cost").textContent,"₹6.00");
+  const sampleRows=Array.from(fresh.w.document.querySelectorAll(".row"));
+  assert.equal(sampleRows.length,6);
+  const scripted=sampleRows.filter(row=>row.querySelector(".scripted"));
+  assert.equal(scripted.length,1);
+  assert.match(scripted[0].textContent,/Scripted return/);
+  scripted[0].click();
+  await until(()=>!freshDesk("returnNote").hidden&&freshDesk("returnNote").classList.contains("scripted"));
+  assert.equal(freshDesk("reviewCount").textContent,"0");
   freshDesk("owner").value="ops";
   await freshDesk("owner").oninput(new win.Event("input"));
   await until(()=>!freshDesk("view").hidden);
   assert.ok(fresh.w.document.querySelectorAll(".row").length>=2);
   assert.ok(Array.from(fresh.w.document.querySelectorAll(".row .chip")).every(c=>c.classList.contains("ops")));
+  freshDesk("repeat").checked=true;
+  await freshDesk("repeat").oninput();
+  const repeated=Array.from(fresh.w.document.querySelectorAll(".row"));
+  assert.ok(repeated.length>0&&repeated.every(row=>row.textContent.includes("Attempt 2")));
+  await freshDesk("clear").onclick();
+  await until(()=>fresh.w.document.querySelectorAll(".row").length===6);
+  assert.equal(freshDesk("cost").textContent,"₹6.00");
   assert.equal(desk("error").hidden,true);
   assert.equal(freshDesk("error").hidden,true);
   console.log("PASS filters and delivery-backed metrics");
@@ -148,6 +173,13 @@ async function checkDeskReturn(){
   const {el:desk}=await page("/ops",w.localStorage.getItem("ndr-demo"));
   await until(()=>!desk("take").hidden);
   assert.ok(desk("title").textContent.includes(el("awb").textContent.slice(-4)));
+  assert.equal(desk("reviewCount").textContent,"1");
+  desk("returns").checked=true;
+  await desk("returns").oninput();
+  assert.match(desk("rows").textContent,/Unconfirmed return/);
+  assert.match(desk("returnNote").textContent,/fresh confirmation/);
+  desk("returns").checked=false;
+  await desk("returns").oninput();
   desk("take").click();
   await until(()=>!desk("propose").hidden&&!desk("propose").disabled);
   await send("I have changed my mind. Please return the parcel.");
@@ -162,7 +194,9 @@ async function checkDeskReturn(){
   await send("yes");
   assert.equal(el("status").textContent,"Return requested");
   assert.equal(el("writes").textContent,"1");
-  console.log("PASS clarification left order open, desk takeover, fresh return consent and one verified return");
+  await until(()=>desk("reviewCount").textContent==="0"&&desk("returnNote").hidden);
+  console.log("PASS clarification flag, desk takeover, fresh return consent and one verified return");
 }
 
-(process.argv.includes("--desk-return") ? checkDeskReturn() : run()).catch(error=>{console.error(error.message);process.exitCode=1;}).finally(()=>opened.forEach(w=>w.close()));
+(process.argv.includes("--metrics") ? customerFixture().then(checkMetrics) :
+  process.argv.includes("--desk-return") ? checkDeskReturn() : run()).catch(error=>{console.error(error.message);process.exitCode=1;}).finally(()=>opened.forEach(w=>w.close()));

@@ -16,28 +16,30 @@ A desk agent can read encrypted conversation content through the authorised case
 
 ## Returns on the pilot
 
-**The delivery desk owns return decisions.** On 26 December the live bot asked whether the customer still wanted the parcel after “Cancel the order”. The next “yes” answered that question. The shipment stayed open. The rule and classifier must agree before the agent can offer an automated return. A clarification alone does not assign an operator, so include unresolved cases in the desk review.
+**The delivery desk owns return decisions.** On 26 December the live bot asked whether the customer still wanted the parcel after “Cancel the order”. The next “yes” answered that question. The shipment stayed open. The rule and classifier must agree before the agent can offer an automated return. Select **Unconfirmed returns** to see the outstanding reviews, including older cases with a recorded clarification. The count covers the whole workspace. The filter combines with owner, language, reason, status, search and repeat-attempt filters. Pending return recaps also appear here. These cases appear under **NDR desk**. The flag does not claim the case or pause automation. Use **Take over** to do that.
+
+A clarification, takeover or STOP preserves the review flag. Never contact a suppressed customer. A verified booking, verified return or final carrier scan clears the review. The example generator explicitly marks its return **Scripted return**. Its outcome and cost illustrate the metrics and provide no evidence of live model accuracy.
 
 1. Find the open shipment and take over. Review the latest request and stop if the customer opted out. A courier refusal note alone cannot authorise a return.
 2. Clarify whether the customer wants delivery. A yes to “Do you still want the parcel?” keeps the order. Offer a booking if appropriate.
 3. For a genuine refusal, propose the return from the desk. Obtain a fresh yes to the explicit cancellation and return recap. Verify the TMS outcome in the timeline before treating the case as returned. Escalate uncertain writes without issuing a second instruction.
 
-## Rollback for the 26 December release
+## Rollback for the desk update
 
-The retained Docker image is `dellivery-ndr-rescue:rollback-24a9635`. The root-only directory `/opt/ndr-rollback-24a9635` holds `image.tar`, `source.tar` and the previous container’s exported filesystem. Keep the existing database, private environment and model weights. A rollback changes the running application only. A wrong carrier action also requires immediate shipment review with dispatch.
+The prior safety release is tagged `dellivery-ndr-rescue:rollback-abe8d46`. The root-only directory `/opt/ndr-rollback-abe8d46` holds `image.tar` and `source.tar`. Keep the existing database, private environment and model weights. A rollback changes the running application only. A wrong carrier action also requires immediate shipment review with dispatch.
 
-If a wrong action is detected, run these commands from the authorised host. If the rollback tag is missing, load it first with `sudo docker load -i /opt/ndr-rollback-24a9635/image.tar`.
+If a wrong action is detected, run these commands from the authorised host. If the rollback tag is missing, load it first with `sudo docker load -i /opt/ndr-rollback-abe8d46/image.tar`.
 
 ```sh
 cd /opt/dellivery
-sudo docker tag dellivery-ndr-rescue:rollback-24a9635 dellivery-ndr-rescue:local
-sudo tar -xf /opt/ndr-rollback-24a9635/source.tar
+sudo docker tag dellivery-ndr-rescue:rollback-abe8d46 dellivery-ndr-rescue:local
+sudo tar -xf /opt/ndr-rollback-abe8d46/source.tar
 sudo docker compose up -d --no-build --no-deps --force-recreate --wait --wait-timeout 120 api intent
 sudo docker compose ps
 curl -fsS https://13.205.128.39/healthz
 ```
 
-The previous application predates the safety fixes. Restrict use to supervised synthetic checks and resolve the incident before resuming the pilot.
+The rollback retains the safety fixes but lacks the return review filter. Review the timeline manually for unconfirmed returns. Restrict use to supervised synthetic checks and resolve the incident before resuming the pilot.
 
 ## Notifications and polling
 
@@ -85,6 +87,6 @@ The pilot runs on AWS with Docker Compose. Production notification delivery, the
 
 The Mumbai pilot uses a static IPv4 address. Only the web proxy accepts public application traffic. SSH access is restricted to the provisioning address. The app runs as an unprivileged container. Secrets stay in a root-only environment file on the host. The restricted model container shares only the API network namespace, with a read-only weight file and loopback listener. The Windows operator launcher reads a locally protected token, places it on the clipboard and opens the staff page. Avoid clipboard history or sync and use a trusted device.
 
-The [daily public workflow](../.github/workflows/live-smoke.yml) requests a fresh synthetic sandbox booking and checks TLS at 07:47 IST through 31 January 2027. It also supports manual dispatch. Check Actions for failed or delayed jobs before the walkthrough. A certificate with less than 36 hours remaining fails the check. A scheduled job is not evidence that a future renewal or test passed.
+The [daily public workflow](../.github/workflows/live-smoke.yml) requests a fresh synthetic sandbox booking and checks TLS on a schedule set for 07:47 IST through 31 January 2027. It also supports manual dispatch. Check Actions for failed or delayed jobs before the walkthrough. A certificate with less than 36 hours remaining fails the check. A scheduled job is not evidence that a future renewal or test passed.
 
 The [bootstrap script](../scripts/serve_pilot.sh) installs the API, database, TLS renewal every six hours and a five-minute health check. Confirm the certificate and external health daily during the event. The host schedules a seven-day rotation of PostgreSQL dumps on the same disk. These backups cannot recover a lost host. Preserve an encrypted off-host backup and the application encryption key separately before retiring the instance. The [Lightsail plan](https://aws.amazon.com/lightsail/pricing/) renews until removed. Review on 1 February 2027. No automatic deletion is configured.

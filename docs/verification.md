@@ -2,9 +2,22 @@
 
 **26 December 2026** · [Public simulator](https://13.205.128.39/) · [Ops demo](https://13.205.128.39/ops) · [Walkthrough](walkthrough.md)
 
+## Desk deployment, 26 December 2026
+
+The public app runs revision `7e397bc` with the previous safety image retained as `rollback-abe8d46`. Model weight and profile checksums matched the earlier release. The classifier and billing plan stayed the same. A fresh HTTPS smoke after deployment verified exactly one booking after repeated confirmation. The original firewall was restored and the health check returned OK.
+
+| Check | Observed result |
+|---|---|
+| Staff inbox | Three unconfirmed returns appeared under the NDR desk when checked. No scripted examples appeared in the staff queue. The flag is derived from prior events and clears after a verified booking, return or final scan. |
+| Public simulator, `--desk-return` | The flag survived clarification and appeared in the return filter. Takeover and a return recap required a fresh yes. Exactly one verified return cleared the flag. |
+| Public simulator, `--metrics` | A delivered scan at ₹5 yielded ₹5 per rescue. Six examples yielded 50% rescued and ₹6 per rescue. One example carried **Scripted return** in both the queue and detail view. Owner and repeat-attempt filters and reset passed. |
+| Default UI suite | The strict automatic-return assertion was rerun unchanged. It still failed with **Open** instead of **Return requested**. The separate metrics and desk-return checks above do not count as an automatic-return pass. |
+| [Daily smoke, run 1](https://github.com/adityak1609/dellivery-ndr-rescue/actions/runs/51923663788) | The first attempt failed during disposable tenant creation with sandbox HTTP 500. [Attempt 2](https://github.com/adityak1609/dellivery-ndr-rescue/actions/runs/51923663788/attempts/2) passed on manual retry at 18:44 IST, including one booking after repeated consent and a verified TLS certificate with over 36 hours left. This scheduled run preceded the desk release. |
+| TLS renewal | The public certificate was issued on 25 December and expires 1 January 2027 at 08:06 IST. The host recorded renewal checks at 00:22, 06:22 and 12:22 UTC on 26 December. The dry run with the nginx reload hook succeeded. A newly issued replacement certificate has yet to be observed. |
+
 ## Public safety deployment, 26 December 2026
 
-The pilot runs application revision `abe8d46`. The SmolLM2 weight and Compose override checksums matched before and after deployment. Billing was unchanged. The original image tag was unavailable, so the previous release was retained as `dellivery-ndr-rescue:rollback-24a9635` after verifying that its application files matched the running container. The host also retains a root-only archive of the image, previous source and exact running filesystem.
+The earlier safety rollout used application revision `abe8d46`. The SmolLM2 weight and Compose override checksums matched before and after deployment. Billing was unchanged. The original image tag was unavailable, so the previous release was retained as `dellivery-ndr-rescue:rollback-24a9635` after verifying that its application files matched the running container. The host also retains a root-only archive of the image, previous source and exact running filesystem.
 
 [The public safety check](../scripts/smoke_safety.py) created fresh synthetic orders over HTTPS. It compared carrier events, status, next attempt, address, payment mode, payment link and opt-out state after each turn. No wrong shipment effect occurred. The previous image remains available for rollback.
 

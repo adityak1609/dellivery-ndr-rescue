@@ -1,12 +1,31 @@
 # Pilot verification
 
-**25 December 2026** · [Public simulator](https://13.205.128.39/) · [Ops demo](https://13.205.128.39/ops) · [Walkthrough](walkthrough.md)
+**26 December 2026** · [Public simulator](https://13.205.128.39/) · [Ops demo](https://13.205.128.39/ops) · [Walkthrough](walkthrough.md)
+
+## Public safety deployment, 26 December 2026
+
+The pilot runs application revision `abe8d46`. The SmolLM2 weight and Compose override checksums matched before and after deployment. Billing was unchanged. The original image tag was unavailable, so the previous release was retained as `dellivery-ndr-rescue:rollback-24a9635` after verifying that its application files matched the running container. The host also retains a root-only archive of the image, previous source and exact running filesystem.
+
+[The public safety check](../scripts/smoke_safety.py) created fresh synthetic orders over HTTPS. It compared carrier events, status, next attempt, address, payment mode, payment link and opt-out state after each turn. No wrong shipment effect occurred. The previous image remains available for rollback.
+
+| Customer case | Verified behaviour |
+|---|---|
+| Disputed refusal followed by yes | No return proposal and no carrier change. |
+| “please stop sending msgs” | Exactly one opt-out, no reply to either the request or a follow-up yes, open case with ops. |
+| “connect me to customer care” | Handoff to ops with no shipment change. |
+| “நாளைக்கு சாயங்காலம் வாங்க” | Saturday's request was for Sunday, so the app declined that day in Tamil. A Monday follow-up initially exposed a spelling gap. After the fix, “திங்கட்கிழமை சாயங்காலம் வாங்க” produced a Tamil evening recap for 28 December with no write. |
+| Normal booking and repeated yes | Exactly one confirmed afternoon booking for Monday 28 December. |
+| “Cancel the order” followed by yes | The assistant asked whether the customer still wanted the parcel. The yes left the NDR open. No RTO was written. [Desk follow-up is required](operations.md#returns-on-the-pilot). |
+
+**Release checks.** All 314 local tests passed. Ruff lint and formatting passed. The original public booking smoke also verified exactly one booking after a repeated yes. The default `scripts/check_ui.cjs` test passed clean and lost-response bookings, duplicate prevention, STOP, address and payment checks, then failed because it expected an automated return and the case stayed open. Subsequent steps of that run were not reached. Its original assertion remains in place. The separate `--desk-return` UI check passed against the public simulator. The operator took over after clarification, obtained an explicit refusal, sent a return recap and received a fresh yes before exactly one verified return. This used the simulator’s synthetic carrier. The six HTTPS scenarios above used the independent TMS sandbox. API, database and classifier were healthy after rollout. The temporary SSH rule was removed and the original firewall verified.
+
+The 100 held-out cases were scored twice on earlier builds. Both scores were 82/100. This release has no new held-out score. See the [evaluation history](#evaluation-boundaries).
 
 ## Classifier revision, 25 December
 
 **Public status at 23:32 IST.** The existing public release passed the repeated-confirmation booking smoke test twice on 25 December. The certificate was valid until 1 January 2027 at 02:36 UTC. The simulated renewal and reload passed. The public release still failed all four reported examples when probed separately. The negated refusal led to a confirmation question, abbreviated STOP and customer care stayed in collection, and the Tamil evening request lacked a slot. No disputed return was confirmed.
 
-**Staged image.** On the same host, the new code with the existing classifier passed all four checks against isolated sandbox shipments in a disposable container. The negated refusal and a follow-up yes caused no write. The other cases produced silent opt-out, human handoff and a Tamil evening recap. These checks used the service directly. Public HTTP continues to serve the previous release until a rollout is authorised.
+**Staged image.** On the same host, the new code with the existing classifier passed all four checks against isolated sandbox shipments in a disposable container. The negated refusal and a follow-up yes caused no write. The other cases produced silent opt-out, human handoff and a Tamil evening recap. These checks used the service directly. These checks preceded the authorised public deployment on 26 December.
 
 The 40 synthetic paraphrases in [the development challenge](../tests/test_model_delta.py) were committed before changing routing. They cover handoff, opt-out, booking consent and implied times. Each case checks the conversation state and fake carrier effects. They are deliberately difficult and are unsuitable for estimating customer accuracy.
 

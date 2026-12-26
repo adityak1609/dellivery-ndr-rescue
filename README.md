@@ -1,10 +1,10 @@
 # Dellivery NDR Rescue
 
-An NDR pilot for missed cash-on-delivery shipments. Customers can reschedule, correct an address, request a payment link or confirm a return. The delivery desk can intervene, review the shipment history and track verified outcomes. See the [evaluation evidence](docs/verification.md) and [walkthrough, incident role-play and rollout measures](docs/walkthrough.md).
+An NDR pilot for missed cash-on-delivery shipments. Customers can reschedule, correct an address, request a payment link or confirm a return proposed by the desk. The delivery desk can intervene, review the shipment history and track verified outcomes. See the [evaluation evidence](docs/verification.md) and [walkthrough, incident role-play and rollout measures](docs/walkthrough.md).
 
 **[Live simulator](https://13.205.128.39/) · [Demo desk](https://13.205.128.39/ops) · [Service health](https://13.205.128.39/healthz)**
 
-The AWS Lightsail pilot runs in Mumbai on a single host with persistent Postgres and a configurable intent classifier. When inference is unavailable, local booking, address and STOP rules remain active. Automated return proposals require classifier agreement. The evaluation base is `https://13.205.128.39`. Use synthetic data only. The simulator has a separate carrier and workspace. The evaluation API calls the configured TMS with the supplied conversation credential.
+The AWS Lightsail pilot runs in Mumbai on a single host with persistent Postgres and a configurable intent classifier. When inference is unavailable, local booking, address and STOP rules remain active. **Treat returns as desk-handled on this pilot.** Automated return proposals require agreement between the local rules and the classifier. In the live cancellation check the bot asked for clarification. A subsequent yes left the shipment open. See the [desk procedure](docs/operations.md#returns-on-the-pilot). The evaluation base is `https://13.205.128.39`. Use synthetic data only. The simulator has a separate carrier and workspace. The evaluation API calls the configured TMS with the supplied conversation credential.
 
 ```mermaid
 flowchart LR
@@ -85,7 +85,7 @@ Run `uv run pytest tests/test_model_delta.py` with `DELTA_MODE=off`, `oracle` or
 
 For an isolated [CPU evaluation](compose.qwen-trial.yaml), install [Qwen3 1.7B Q3_K_S](https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF) as `models/intent-qwen3.gguf` and verify SHA-256 `6b7ecc78b5941d658c5fb055c7987d4f7fe5289da64bb92e99d8022c99ce81c3`. Use one randomly generated sidecar secret in both the host’s private `models/intent.key` and `LLM_API_KEY` in its root-only environment. Never reuse a cloud key. Use this profile only in an isolated test environment. There is no published model port. This small model has material limitations on novel phrases.
 
-The optional fresh evaluation reads 50 labelled cases in the development replay format from `.private/fresh.jsonl` with `uv run python -m scripts.evaluate fresh`. Keep these files private. The fresh and held-out scorers each create a one-use lock before scoring. The held-out run is complete. Do not run it again.
+The optional fresh evaluation reads 50 labelled cases in the development replay format from `.private/fresh.jsonl` with `uv run python -m scripts.evaluate fresh`. Keep these files private. The fresh and held-out scorers each create a one-use lock before scoring. The 100 held-out cases were scored twice on older code, at revisions `04f137f` and `fe408cd`. Both scored 82/100. Neither score measures the current release. Do not run that partition again.
 
 ## Configure a hosted instance
 
@@ -126,11 +126,12 @@ $env:RESCUE_APP_URL = 'http://127.0.0.1:8790'
 uv run python -m scripts.smoke
 uv run python -m scripts.lost_response
 uv run python -m scripts.smoke_actions
+uv run python -m scripts.smoke_safety
 ```
 
-The first command checks the deployed HTTP endpoint and independently reads TMS state. The second uses an isolated in-process client to discard a real successful response and verify that no further booking POST follows. The third checks address, payment switch, return and STOP against independent TMS reads.
+The first command checks the deployed HTTP endpoint and independently reads TMS state. The second uses an isolated in-process client to discard a real successful response and verify that no further booking POST follows. The third checks address, payment switch, return and STOP against independent TMS reads. It requires an automated return and will fail on clarification. The fourth checks six rollout scenarios and distinguishes a verified return from clarification with no shipment change. Exit 3 flags a carrier state or event mismatch for rollback.
 
-For the full private development replay run `uv run pytest -s tests/test_replay.py`. For the local two-screen smoke test run `node scripts/check_ui.cjs` with jsdom 29 available on `NODE_PATH`. It exercises the running deployment with synthetic orders only.
+For the full private development replay run `uv run pytest -s tests/test_replay.py`. For the pilot return flow run `node scripts/check_ui.cjs --desk-return` with jsdom 29 on `NODE_PATH` and `RESCUE_APP_URL` set to the pilot. This checks desk takeover, a fresh recap and one verified return in the simulator. The default `node scripts/check_ui.cjs` retains the strict automated-return assertion. It currently fails at that assertion on the pilot. Both checks use synthetic orders.
 
 Run `uv run python -m scripts.evaluate dev` for the repeatable development score. All partitions use the same assertions and fake transport. Commit the application, tests and scorer first. The command checks the private manifest and input hash, reads only the chosen partition into conversations, records the Git revision and writes aggregate totals in the ignored private directory. It returns exit code 1 on a mismatch and 2 on an incomplete evaluation. Report policy exceptions separately. Never use the held-out score to adjust behaviour.
 

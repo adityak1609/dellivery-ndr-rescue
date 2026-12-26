@@ -14,6 +14,31 @@ A desk agent can read encrypted conversation content through the authorised case
 4. **Open customer view** opens the private chat. Treat the entire link as a credential. The customer can reply and view new replies or reminders. An approved channel for distributing private links is still required. Opening a web inbox is an outreach attempt. It does not establish that the customer read a message.
 5. After a confirmed address correction, follow up on a slot. For a pending payment, wait for settlement evidence. For STOP, work internally without outreach. For a transport conflict, compare live TMS state and the dispatch sheet before any corrective action. Never use a fresh write key to force an uncertain change.
 
+## Returns on the pilot
+
+**The delivery desk owns return decisions.** On 26 December the live bot asked whether the customer still wanted the parcel after “Cancel the order”. The next “yes” answered that question. The shipment stayed open. The rule and classifier must agree before the agent can offer an automated return. A clarification alone does not assign an operator, so include unresolved cases in the desk review.
+
+1. Find the open shipment and take over. Review the latest request and stop if the customer opted out. A courier refusal note alone cannot authorise a return.
+2. Clarify whether the customer wants delivery. A yes to “Do you still want the parcel?” keeps the order. Offer a booking if appropriate.
+3. For a genuine refusal, propose the return from the desk. Obtain a fresh yes to the explicit cancellation and return recap. Verify the TMS outcome in the timeline before treating the case as returned. Escalate uncertain writes without issuing a second instruction.
+
+## Rollback for the 26 December release
+
+The retained Docker image is `dellivery-ndr-rescue:rollback-24a9635`. The root-only directory `/opt/ndr-rollback-24a9635` holds `image.tar`, `source.tar` and the previous container’s exported filesystem. Keep the existing database, private environment and model weights. A rollback changes the running application only. A wrong carrier action also requires immediate shipment review with dispatch.
+
+If a wrong action is detected, run these commands from the authorised host. If the rollback tag is missing, load it first with `sudo docker load -i /opt/ndr-rollback-24a9635/image.tar`.
+
+```sh
+cd /opt/dellivery
+sudo docker tag dellivery-ndr-rescue:rollback-24a9635 dellivery-ndr-rescue:local
+sudo tar -xf /opt/ndr-rollback-24a9635/source.tar
+sudo docker compose up -d --no-build --no-deps --force-recreate --wait --wait-timeout 120 api intent
+sudo docker compose ps
+curl -fsS https://13.205.128.39/healthz
+```
+
+The previous application predates the safety fixes. Restrict use to supervised synthetic checks and resolve the incident before resuming the pilot.
+
 ## Notifications and polling
 
 Set `FEED_TMS_KEY` only for a tenant approved for feed processing. This activates background polling for that tenant's open records. Supply `OPS_TOKEN` and use a stable secret. Keep both feed settings empty for eval-only testing. The supplied eval key stays attached to the canonical case. The feed never enumerates arbitrary eval credentials.

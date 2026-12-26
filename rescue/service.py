@@ -456,6 +456,7 @@ class Rescue:
                 if demo and scripted_example:
                     # A pre-labelled turn in the immutable example transcript only.
                     if raw == "Please return it":
+                        record(session, case, "scripted_return")
                         hint = intent.Intent(
                             intent="decline_order",
                             consent="none",

@@ -3,11 +3,11 @@
 from dataclasses import dataclass
 from statistics import median
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from . import language as lang
 from .service import Conflict, Missing, owner
-from .store import Action, Case, Chat, Context, Outcome, prior_booking, record
+from .store import Action, Case, Chat, Context, Event, Outcome, prior_booking, record
 
 TEMPLATES = ("desk_check", "desk_slot", "details", "no_promise", "close_politely")
 
@@ -68,11 +68,34 @@ class Desk:
             raise Missing()
         return row
 
+    def _flagged_rows(self, access):
+        # Read the existing event history, including cases opened before this release.
+        # A later clarification, takeover or STOP does not settle a return decision.
+        events = select(Event.kind).where(Event.shipment == Case.id).correlate(Case)
+        last = (
+            events.where(
+                or_(
+                    Event.kind.in_(
+                        ("return_unconfirmed", "scheduled", "returned", "physical_outcome")
+                    ),
+                    and_(
+                        Event.kind == "action_proposed", Event.detail["action"].as_string() == "rto"
+                    ),
+                )
+            )
+            .order_by(Event.seq.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        review = last.in_(("return_unconfirmed", "action_proposed"))
+        scripted = events.where(Event.kind == "scripted_return").exists()
+        return self._rows(access).add_columns(review, scripted)
+
     def queue(self, access):
         rows = []
         with self.store.session() as db:
-            for case, ctx, final in db.execute(
-                self._rows(access).order_by(Context.opened.desc().nulls_last(), Case.id)
+            for case, ctx, final, review, scripted in db.execute(
+                self._flagged_rows(access).order_by(Context.opened.desc().nulls_last(), Case.id)
             ):
                 rows.append(
                     {
@@ -83,7 +106,9 @@ class Desk:
                         "language": case.language,
                         "attempt": case.attempt,
                         "phase": case.phase,
-                        "owner": owner(case),
+                        "owner": "ops" if review else owner(case),
+                        "return_unconfirmed": bool(review),
+                        "scripted_return": bool(scripted),
                         "attempted": ctx.attempted,
                         "opened": ctx.opened,
                         "resolved": ctx.resolved,
@@ -109,10 +134,15 @@ class Desk:
 
     def detail(self, cid, access):
         with self.store.session() as db:
-            case, ctx, final = self._get(db, cid, access)
+            row = db.execute(self._flagged_rows(access).where(Case.id == cid)).one_or_none()
+            if not row:
+                raise Missing()
+            case, ctx, final, review, scripted = row
             allowed = self.can_claim(case, final) and ctx.operator in {None, access.operator}
             return {
                 "timeline": self.flow.timeline(cid, demo=access.demo),
+                "return_unconfirmed": bool(review),
+                "scripted_return": bool(scripted),
                 "slots": {
                     d.isoformat(): [
                         slot

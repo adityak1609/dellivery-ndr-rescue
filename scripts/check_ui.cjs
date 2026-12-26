@@ -123,4 +123,46 @@ async function run(){
   assert.equal(freshDesk("error").hidden,true);
   console.log("PASS filters and delivery-backed metrics");
 }
-run().catch(error=>{console.error(error.message);process.exitCode=1;}).finally(()=>opened.forEach(w=>w.close()));
+// Keep the automatic-return test above as a separate, strict capability check.
+async function checkDeskReturn(){
+  const {el,w}=await page("/");
+  const idle=async()=>{
+    await until(()=>!el("reset").disabled);
+    assert.equal(el("error").hidden,true);
+  };
+  async function send(text){
+    el("message").value=text;
+    el("composer").requestSubmit();
+    await idle();
+  }
+  await idle();
+  el("case-type").value="CUSTOMER_REFUSED";
+  el("case-type").dispatchEvent(new w.Event("change"));
+  await idle();
+  await send("Cancel the order");
+  assert.match(el("messages").textContent,/still want the parcel/i);
+  await send("yes");
+  assert.equal(el("status").textContent,"Open");
+  assert.equal(el("writes").textContent,"0");
+
+  const {el:desk}=await page("/ops",w.localStorage.getItem("ndr-demo"));
+  await until(()=>!desk("take").hidden);
+  assert.ok(desk("title").textContent.includes(el("awb").textContent.slice(-4)));
+  desk("take").click();
+  await until(()=>!desk("propose").hidden&&!desk("propose").disabled);
+  await send("I have changed my mind. Please return the parcel.");
+  await until(()=>desk("chat").textContent.includes("changed my mind"));
+  desk("propose").click();
+  desk("actionKind").value="rto";
+  desk("actionKind").onchange();
+  desk("editForm").requestSubmit();
+  await until(()=>el("status").textContent==="Confirming");
+  assert.match(el("messages").textContent,/cancel delivery and return/i);
+  assert.equal(el("writes").textContent,"0");
+  await send("yes");
+  assert.equal(el("status").textContent,"Return requested");
+  assert.equal(el("writes").textContent,"1");
+  console.log("PASS clarification left order open, desk takeover, fresh return consent and one verified return");
+}
+
+(process.argv.includes("--desk-return") ? checkDeskReturn() : run()).catch(error=>{console.error(error.message);process.exitCode=1;}).finally(()=>opened.forEach(w=>w.close()));

@@ -170,6 +170,21 @@ def test_selected_day_and_slot(tms, text):
     assert tms.writes[0][1]["slot"] == "evening"
 
 
+def test_tamil_evening_after_sunday_exclusion(tms):
+    tms.now = datetime(2026, 12, 26, 18, 30, tzinfo=IST).timestamp()
+    tms.language = "ta"
+    tms.start()
+    reply = tms.turn("நாளைக்கு சாயங்காலம் வாங்க")
+    assert "ஞாயிறு" in reply[0]["text"] and not tms.writes
+    recap = tms.turn("திங்கட்கிழமை சாயங்காலம் வாங்க")
+    state = tms.timeline()
+    assert (state["phase"], state["date"], state["slot"]) == ("confirm", "2026-12-28", "evening")
+    assert "மாலை" in recap[0]["text"] and not tms.writes
+    tms.turn("ஆம்")
+    assert len(tms.effects) == 1 and tms.writes[0][1]["date"] == "2026-12-28"
+    assert tms.writes[0][1]["slot"] == "evening"
+
+
 def at(hour, minute=0, second=0):
     return datetime(2026, 12, 21, hour, minute, second, tzinfo=IST).timestamp()
 

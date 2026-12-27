@@ -3,6 +3,21 @@ const {JSDOM}=require("jsdom");
 const assert=require("node:assert/strict");
 const base=process.env.RESCUE_APP_URL||"http://127.0.0.1:8790";
 const opened=[];
+const pending=new Set();
+async function track(task){
+  pending.add(task);
+  try{return await task;}
+  finally{pending.delete(task);}
+}
+async function closePages(){
+  // Stop new polls, then let in-flight fetches, body reads and their UI updates finish.
+  for(const {w,timers} of opened)for(const timer of timers)w.clearInterval(timer);
+  do{
+    await Promise.allSettled([...pending]);
+    await new Promise(resolve=>setImmediate(resolve));
+  }while(pending.size);
+  for(const {w} of opened)w.close();
+}
 const pause=ms=>new Promise(done=>setTimeout(done,ms));
 async function until(fn){
   for(let i=0;i<150;i++){if(fn())return;await pause(50)}
@@ -15,9 +30,21 @@ async function page(path,workspace){
     w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
     w.HTMLDialogElement.prototype.close=function(){this.open=false;};
   }
-  opened.push(w);
+  const timers=[];
+  const interval=w.setInterval.bind(w);
+  w.setInterval=(...args)=>{
+    const id=interval(...args);
+    timers.push(id);
+    return id;
+  };
+  opened.push({w,timers});
   if(workspace)w.localStorage.setItem("ndr-demo",workspace);
-  w.fetch=(p,opts)=>fetch(new URL(p,base),opts);
+  w.fetch=async(p,opts)=>{
+    const response=await track(fetch(new URL(p,base),opts));
+    const json=response.json.bind(response);
+    response.json=()=>track(json());
+    return response;
+  };
   const code=[];
   for(const script of w.document.scripts){
     const response=await fetch(script.src);
@@ -199,4 +226,4 @@ async function checkDeskReturn(){
 }
 
 (process.argv.includes("--metrics") ? customerFixture().then(checkMetrics) :
-  process.argv.includes("--desk-return") ? checkDeskReturn() : run()).catch(error=>{console.error(error.message);process.exitCode=1;}).finally(()=>opened.forEach(w=>w.close()));
+  process.argv.includes("--desk-return") ? checkDeskReturn() : run()).catch(error=>{console.error(error.message);process.exitCode=1;}).finally(closePages);

@@ -1,6 +1,14 @@
 # Pilot verification
 
-**26 December 2026** · [Public simulator](https://13.205.128.39/) · [Ops demo](https://13.205.128.39/ops) · [Walkthrough](walkthrough.md)
+**27 December 2026** · [Public simulator](https://13.205.128.39/) · [Ops demo](https://13.205.128.39/ops) · [Walkthrough](walkthrough.md)
+
+## Submission checks, 27 December 2026
+
+- **Signed-out browser.** A fresh Chrome context with zero initial cookies and normal TLS validation opened the public simulator, desk and health endpoint. A simulated lost reply followed by repeated confirmation produced one write attempt, one state check and one booking. The desk showed the same synthetic case.
+- **External carrier sandbox.** A separate `scripts.smoke` run called both evaluation POST routes over public HTTPS. A direct TMS read found no change before consent and exactly one matching scheduling event after repeated confirmation. The app timeline showed duplicate prevention.
+- **Continuity.** [Scheduled smoke run 2](https://github.com/adityak1609/dellivery-ndr-rescue/actions/runs/52084634140) passed. The public certificate observed during the browser check expires 1 January 2027 at 08:06 IST. The earlier renewal dry run succeeded. A replacement certificate has yet to be observed.
+- **Local setup.** A clean public source export installed the locked dependencies with `uv sync --frozen`. Loading `.env.example` served the simulator, desk and health check with evaluation disabled. No private conversations were used.
+- **Local UI.** The desk-return and metrics checks passed with inference off. The test harness now stops polling and drains pending requests before closing the browser windows. The unchanged strict automatic-return assertion still received **Open** instead of **Return requested**. Use the desk for returns.
 
 ## Desk deployment, 26 December 2026
 

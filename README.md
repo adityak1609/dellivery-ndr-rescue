@@ -4,26 +4,44 @@ An NDR pilot for missed cash-on-delivery shipments. Customers can reschedule, co
 
 **[Live simulator](https://13.205.128.39/) · [Demo desk](https://13.205.128.39/ops) · [Service health](https://13.205.128.39/healthz)**
 
-The AWS Lightsail pilot runs in Mumbai on a single host with persistent Postgres and a configurable intent classifier. When inference is unavailable, local booking, address and STOP rules remain active. **Treat returns as desk-handled on this pilot.** Automated return proposals require agreement between the local rules and the classifier. In the live cancellation check the bot asked for clarification. A subsequent yes left the shipment open. Use the **Unconfirmed returns** filter for open reviews. The example return is marked **Scripted return**. See the [desk procedure](docs/operations.md#returns-on-the-pilot). The evaluation base is `https://13.205.128.39`. Use synthetic data only. The simulator has a separate carrier and workspace. The evaluation API calls the configured TMS with the supplied conversation credential.
+## Test logins and reviewer access
 
-```mermaid
-flowchart LR
-  N[Webhook hint or poll] --> V[Check TMS state]
-  V --> C[Customer web chat]
-  E[Eval API] --> C
-  C --> R{Local validation}
-  C -. redacted sentence .-> M[Optional intent model]
-  M -. structured hint .-> R
-  R -->|Confirm exact recap| W[Durable write intent]
-  R -->|STOP| S[Suppress immediately]
-  S --> W
-  W --> T[TMS]
-  T -->|Unclear outcome| Q[Read shipment]
-  Q -->|Verified| D[Timeline and ops desk]
-  T -->|Verified success| D
-  Q -->|Conflict| D
-  D -->|Human takeover| C
+**No account or password is required for the public demo.** Open the simulator in a private window and open the demo desk in a second tab of the same window. Both use the same browser workspace. A fresh browser profile gets a separate workspace. Use synthetic data only.
+
+| Surface | How to access it |
+|---|---|
+| Customer simulator at `/` | Choose a delivery problem and reply as the shopper. Leave response loss enabled, choose an eligible slot and confirm twice. Expect one write, one check and one booking. |
+| Operations demo at `/ops` | Match the tracking suffix from chat or choose **Add 6 example cases**. Select a case and choose **Take over**. The demo uses a simulated carrier. |
+| Staff desk at `/ops?live` | Restricted to authorised staff with a privately provisioned `OPS_TOKEN`. There is no shared staff test login. The public desk supports the judging walkthrough. |
+| Evaluation API | The evaluator supplies a disposable sandbox AWB and its own `tms_api_key` in the first POST. Use the [exact request and response formats](#api-contract). |
+
+[Architecture and data model](ARCHITECTURE.md) · [Feature status](#feature-status) · [AI usage log](#ai-usage-log) · [Environment template](.env.example)
+
+## Feature status
+
+| Capability | Pilot status and limits |
+|---|---|
+| Failure intake | Webhook and paginated polling are implemented. Enable them with dedicated feed credentials. The anonymous demo uses synthetic events. |
+| Customer conversations | English, Hindi, Hinglish and Tamil web chat, one reminder, silent STOP, handoff and brand policies. Native-script wording needs speaker review. No external WhatsApp or voice channel. |
+| Carrier updates | Confirmed rescheduling, PIN-checked address correction, prepaid link requests and opt-out. Staff retain open cases after address updates, pending payments and STOP. |
+| Returns | **Desk-handled.** The strict automatic-return UI check still fails on clarification. Staff can filter unconfirmed returns, take over and obtain fresh consent. The seeded return is scripted. |
+| Desk and outcomes | Filters, timeline, human takeover, resolution time, rescue rate and cost per rescue. Staff record final scans and costs separately. The sandbox has no production outcome feed. |
+| Evaluation | Both required POST hooks are available. Replies wait for carrier actions to finish. See [verification history](docs/verification.md) for tested paths, known failures and historical scores. |
+
+## Setup with Python
+
+Install Python 3.12–3.14 and [uv](https://docs.astral.sh/uv/). From a fresh checkout, run these commands in the repository root for an isolated local demo. No sandbox credentials, model, Docker or client files are needed.
+
+```sh
+uv sync --frozen
+uv run --frozen --env-file .env.example uvicorn main:app --host 127.0.0.1 --port 8790 --no-access-log
 ```
+
+Open [the simulator](http://127.0.0.1:8790/) and [the desk](http://127.0.0.1:8790/ops). The [example environment](.env.example) uses SQLite, enables the simulator and leaves evaluation, feed intake and inference off. Start with a clean shell because inherited environment variables can override the file. The demo generates a temporary encryption key if none is set. To reuse cases across restarts, copy the template to an ignored `.env` **before first launch**, set a stable private `RESCUE_SECRET` as described there and pass `--env-file .env`. Keep real credentials out of the example.
+
+## Hosted pilot
+
+The AWS Lightsail pilot runs in Mumbai on a single host with persistent PostgreSQL and a local intent classifier. When inference is unavailable, local booking, address and STOP rules remain active. The evaluation base is `https://13.205.128.39`. Review [desk procedures](docs/operations.md#returns-on-the-pilot) before handling a return. See [ARCHITECTURE.md](ARCHITECTURE.md) for the system diagram, data model, API operations and design trade-offs.
 
 ## Run the demo
 
@@ -76,6 +94,18 @@ The Windows launcher enables eval hooks locally. A standalone deployment enables
 - **Response loss is recoverable.** A complete first response proves success. A timeout, write 5xx or partial response requires a shipment read before considering another POST. A retry reuses the original key, then checks fresh state. Conflicts and exhausted retries go to ops. A recovery scan or the next turn resumes an interrupted dispatch under the same lock.
 - **Deterministic conversation.** Local parsers handle day, slot, language and consent. The application uses rules and reviewed templates. The model sees a locally redacted sentence, allowed dates and a pending question. It has no TMS credentials. Code validates consent and vetoes conditional replies. Hindi and Tamil script replies await native-speaker review. Free-form language outside the parser's vocabulary may need clarification. Slots follow IST, today through day +3, excluding Sunday.
 - **One deployable application.** FastAPI serves the chat assets and the API. The contained interaction needs no separate frontend server. Synchronous request handlers wait through verified write completion. SQLite is available for single-process development. Use Postgres for persistent hosting.
+
+## AI usage log
+
+This is a retrospective summary of project work. It excludes private prompts, customer data, credentials and model inputs.
+
+| Period (IST) | AI assistance and decisions | How the work was checked |
+|---|---|---|
+| 21–23 Dec 2026 | OpenAI Codex assisted with brief reconciliation, SQL analysis, workflow design, implementation and test generation. Owner decisions set consent, opt-out and booking policies. | [Aggregate evidence](docs/evidence.md), [sandbox probes](docs/sandbox.md), fault injection and the development replay. |
+| 24–25 Dec 2026 | Codex assisted with multilingual parsing, redaction, classifier integration and evaluation. The pilot uses SmolLM2 135M Instruct through llama.cpp for structured intent hints. | [Model trials and evaluation boundaries](docs/verification.md). Injected labels test routing only. The Qwen experiment did not replace the pilot model. |
+| 26–27 Dec 2026 | Codex assisted with safety regressions, the desk review queue, scripted case labels, documentation and submission checks. | Public synthetic conversations, an isolated browser walkthrough and independent TMS verification after repeated confirmation. The automatic-return test remains strict. |
+
+At runtime the classifier receives locally redacted text and limited context. It cannot call carrier tools. Code checks consent and policy, sends requests and verifies the result. Language templates supply customer replies. The current evidence does not establish a measured improvement over rules alone.
 
 ## Model and evaluation
 
